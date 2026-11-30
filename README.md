@@ -125,7 +125,22 @@ After running `azd up`, you can test both deployed Container Apps.
 
 ## Testing local endpoints
 
-You can only run the endpoints locally **after** successfully running `azd up`. If you haven't yet, follow the steps in [Azure deployment](#azure-deployment) above.
+The local endpoints use your signed-in Azure identity to access the Azure services. First provision those services using either `azd up` as described above, or the local-only option below.
+
+### Provision Azure services without hosted apps
+
+To run both endpoints locally without creating Container Apps or user-assigned managed identities, configure your azd environment and provision only the backing services:
+
+```shell
+azd env set DEPLOY_APPS false
+azd up
+```
+
+The `deployApps` Bicep parameter defaults to `true`. Setting `DEPLOY_APPS=false` skips both hosted apps, their identities and role assignments, the Container Apps environment, Container Registry, and application monitoring. Search, Storage, Vision, Azure OpenAI, local-user permissions, and the post-provision search setup still run.
+
+The project-level prepackage hook still builds the frontend. Disabling app provisioning does not delete hosting resources from an earlier deployment.
+
+To enable hosted apps later, run `azd env set DEPLOY_APPS true` followed by `azd up`.
 
 ### Local web app
 

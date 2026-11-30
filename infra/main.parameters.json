@@ -65,6 +65,9 @@
     "computerVisionSkuName": {
       "value": "${AZURE_COMPUTER_VISION_SKU_NAME=S0}"
     },
+    "deployApps": {
+      "value": "${DEPLOY_APPS=true}"
+    },
     "acaExists": {
       "value": "${SERVICE_ACA_RESOURCE_EXISTS=false}"
     },
@@ -94,6 +97,9 @@
     },
     "chatCompletionDeploymentCapacity": {
       "value": "${AZURE_OPENAI_CHAT_DEPLOYMENT_CAPACITY=100}"
+    },
+    "chatCompletionDeploymentSkuName": {
+      "value": "${AZURE_OPENAI_CHAT_DEPLOYMENT_SKU=GlobalStandard}"
     },
     "runningOnGh": {
       "value": "${GITHUB_ACTIONS}"
