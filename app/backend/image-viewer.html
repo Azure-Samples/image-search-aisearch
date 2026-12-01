@@ -1,170 +1,406 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="utf-8">
     <meta name="color-scheme" content="light dark">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <style>
-        html, body {
-            margin: 0;
-            padding: 0;
-            overflow: hidden;
-            background: transparent;
+        /* Host-provided MCP Apps style variables, with fallbacks for hosts that omit them. */
+        :root {
+            color-scheme: light dark;
+            --app-bg: var(--color-background-primary, Canvas);
+            --app-surface: var(--color-background-secondary, color-mix(in srgb, CanvasText 4%, Canvas));
+            --app-text: var(--color-text-primary, CanvasText);
+            --app-muted: var(--color-text-secondary, GrayText);
+            --app-danger: var(--color-text-danger, light-dark(#b42318, #f97066));
+            --app-border: var(--color-border-primary, color-mix(in srgb, CanvasText 18%, transparent));
+            --app-ring: var(--color-ring-primary, Highlight);
+            --app-small: var(--font-text-sm-size, 12px);
+            font-family: var(--font-sans, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
         }
+        * { box-sizing: border-box; }
         body {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            height: 430px;
-            width: 700px;
-            font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        }
-        #carousel {
-            position: relative;
-            width: 680px;
-            height: 410px;
-            display: flex;
-            align-items: center;
-            flex-direction: column;
-        }
-        #frame {
-            width: 580px;
-            height: 300px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: 8px;
-            overflow: hidden;
-        }
-        #frame img {
-            max-width: 100%;
-            max-height: 100%;
-            object-fit: contain;
-            display: block;
-        }
-        .nav {
-            position: absolute;
-            top: 50%;
-            transform: translateY(-50%);
-            background: rgba(128,128,128,0.5);
-            border: none;
-            border-radius: 50%;
-            width: 36px;
-            height: 36px;
-            font-size: 18px;
-            cursor: pointer;
-            color: white;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            user-select: none;
-        }
-        .nav:disabled { opacity: 0.2; cursor: default; }
-        #prev { left: 0; }
-        #next { right: 0; }
-        #counter {
-            position: absolute;
-            top: 286px;
-            right: 58px;
-            font-size: 12px;
-            color: gray;
-        }
-        #details {
-            width: 580px;
-            padding-top: 10px;
-            box-sizing: border-box;
-        }
-        #title {
             margin: 0;
-            font-size: 16px;
-            font-weight: 600;
-            line-height: 22px;
+            padding: 12px;
+            color: var(--app-text);
+            background: var(--app-bg);
+            font-size: var(--font-text-md-size, 14px);
         }
-        #description {
-            margin: 3px 0 0;
-            font-size: 13px;
-            line-height: 18px;
-            color: gray;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
+        #gallery-status { margin: 0 0 8px; color: var(--app-muted); }
+        #gallery-status:empty { display: none; }
+        #gallery-status.error, #status.error { color: var(--app-danger); }
+        #gallery {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+            gap: 10px;
+        }
+        .card {
+            min-width: 0;
             overflow: hidden;
+            border: 1px solid var(--app-border);
+            border-radius: var(--border-radius-lg, 8px);
+            background: var(--app-surface);
         }
-        #metadata {
-            margin-top: 5px;
-            font-size: 12px;
-            color: gray;
+        .card-image {
+            display: block;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            object-fit: cover;
+            background: color-mix(in srgb, var(--app-text) 8%, var(--app-surface));
+        }
+        .card-details { padding: 8px; }
+        .card-title {
+            display: block;
+            overflow: hidden;
+            font-size: 13px;
+            font-weight: var(--font-weight-semibold, 600);
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .card-description {
+            margin: 4px 0 0;
+            color: var(--app-muted);
+            font-size: var(--app-small);
+            line-height: 1.4;
+        }
+        .select-label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 7px;
+            font-size: var(--app-small);
+            cursor: pointer;
+        }
+        input[type="checkbox"] { accent-color: var(--app-ring); }
+        :focus-visible { outline: 2px solid var(--app-ring); outline-offset: 1px; }
+        #actions {
+            position: sticky;
+            bottom: 0;
+            margin: 12px -12px -12px;
+            padding: 10px 12px;
+            border-top: 1px solid var(--app-border);
+            background: var(--app-bg);
+        }
+        #selection-count {
+            display: block;
+            margin-bottom: 8px;
+            color: var(--app-muted);
+            font-size: var(--app-small);
+        }
+        #buttons {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+            gap: 7px;
+        }
+        button {
+            min-height: 36px;
+            padding: 7px 10px;
+            border: 1px solid var(--app-border);
+            border-radius: var(--border-radius-md, 6px);
+            color: var(--app-text);
+            background: var(--app-surface);
+            font: inherit;
+            font-size: var(--app-small);
+            cursor: pointer;
+        }
+        button:hover:not(:disabled) { background: color-mix(in srgb, var(--app-text) 8%, var(--app-surface)); }
+        button:disabled { opacity: 0.5; cursor: default; }
+        #ask-form { margin-top: 8px; }
+        #question {
+            width: 100%;
+            min-height: 64px;
+            padding: 8px;
+            border: 1px solid var(--app-border);
+            border-radius: var(--border-radius-md, 6px);
+            color: var(--app-text);
+            background: var(--app-bg);
+            font: inherit;
+            resize: vertical;
+        }
+        #ask-send { width: 100%; margin-top: 6px; }
+        #status {
+            min-height: 18px;
+            margin: 7px 0 0;
+            color: var(--app-muted);
+            font-size: var(--app-small);
+        }
+        #generated { margin-top: 14px; }
+        #generated h2 { margin: 0 0 8px; font-size: 14px; }
+        #generated img {
+            display: block;
+            max-width: 100%;
+            max-height: 480px;
+            margin: 0 auto;
+            border-radius: var(--border-radius-lg, 8px);
+        }
+        [hidden] { display: none !important; }
+        @media (max-width: 360px) {
+            body { padding: 8px; }
+            #actions { margin: 10px -8px -8px; padding: 8px; }
+            #gallery { gap: 7px; }
         }
     </style>
 </head>
 <body>
-    <div id="carousel">
-        <button class="nav" id="prev" type="button" aria-label="Previous image">&#8249;</button>
-        <div id="frame"></div>
-        <button class="nav" id="next" type="button" aria-label="Next image">&#8250;</button>
-        <span id="counter" aria-live="polite"></span>
-        <div id="details">
-            <h2 id="title"></h2>
-            <p id="description"></p>
-            <div id="metadata"></div>
-        </div>
-    </div>
+    <main>
+        <p id="gallery-status" role="status">Loading images…</p>
+        <div id="gallery" aria-label="Image results"></div>
+        <section id="generated" hidden aria-live="polite">
+            <h2>Generated collage</h2>
+            <div id="generated-image"></div>
+        </section>
+        <section id="actions" aria-label="Selected image actions" hidden>
+            <span id="selection-count" aria-live="polite">0 images selected</span>
+            <div id="buttons">
+                <button id="make-collage" type="button" disabled>Make a collage</button>
+                <button id="use-selected" type="button" disabled>Use in next message</button>
+                <button id="ask-in-chat" type="button" disabled>Ask in chat…</button>
+            </div>
+            <form id="ask-form" hidden>
+                <label for="question" class="card-title">What would you like to ask about these images?</label>
+                <textarea id="question" required maxlength="2000"></textarea>
+                <button id="ask-send" type="submit">Send to chat</button>
+            </form>
+            <p id="status" role="status"></p>
+        </section>
+    </main>
     <script type="module">
-        import { App } from "https://unpkg.com/@modelcontextprotocol/ext-apps@0.4.0/app-with-deps";
+        import {
+            App,
+            applyDocumentTheme,
+            applyHostFonts,
+            applyHostStyleVariables,
+        } from "https://unpkg.com/@modelcontextprotocol/ext-apps@0.4.0/app-with-deps";
 
-        const app = new App({ name: "Image Viewer", version: "1.0.0" });
+        const app = new App({ name: "Image Gallery", version: "1.0.0" });
+        const main = document.querySelector("main");
+        const galleryStatus = document.getElementById("gallery-status");
+        const gallery = document.getElementById("gallery");
+        const actions = document.getElementById("actions");
+        const count = document.getElementById("selection-count");
+        const useButton = document.getElementById("use-selected");
+        const askButton = document.getElementById("ask-in-chat");
+        const collageButton = document.getElementById("make-collage");
+        const askForm = document.getElementById("ask-form");
+        const question = document.getElementById("question");
+        const status = document.getElementById("status");
+        const generated = document.getElementById("generated");
+        const generatedImage = document.getElementById("generated-image");
 
         let images = [];
-        let index = 0;
+        const selected = new Set();
+        let capabilities = {};
 
-        const frame = document.getElementById("frame");
-        const prevBtn = document.getElementById("prev");
-        const nextBtn = document.getElementById("next");
-        const counter = document.getElementById("counter");
-        const title = document.getElementById("title");
-        const description = document.getElementById("description");
-        const metadata = document.getElementById("metadata");
-
-        function formatBytes(bytes) {
-            if (!Number.isFinite(bytes)) return "";
-            if (bytes < 1024) return `${bytes} B`;
-            if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-            return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+        function applyHostContext(context) {
+            if (context?.theme) applyDocumentTheme(context.theme);
+            if (context?.styles?.variables) applyHostStyleVariables(context.styles.variables);
+            if (context?.styles?.css?.fonts) applyHostFonts(context.styles.css.fonts);
+            const insets = context?.safeAreaInsets;
+            if (insets) main.style.padding = `${insets.top}px ${insets.right}px ${insets.bottom}px ${insets.left}px`;
         }
 
-        function show(i) {
-            index = i;
-            const img = images[index];
-            frame.innerHTML = "";
-            const el = document.createElement("img");
-            el.src = `data:${img.mimeType || "image/jpeg"};base64,${img.data}`;
-            el.alt = img.filename || "Image";
-            frame.appendChild(el);
-            title.textContent = img.filename || "Image";
-            description.textContent = img.description || "";
-            description.hidden = !img.description;
-            metadata.textContent = [
-                img.width && img.height ? `${img.width} × ${img.height}` : "",
-                img.format || "",
-                formatBytes(img.sizeBytes),
-            ].filter(Boolean).join(" · ");
-            prevBtn.disabled = index === 0;
-            nextBtn.disabled = index === images.length - 1;
-            counter.textContent = images.length > 1 ? `${index + 1} / ${images.length}` : "";
+        function showGalleryStatus(text, isError = false) {
+            galleryStatus.textContent = text;
+            galleryStatus.classList.toggle("error", isError);
         }
 
-        prevBtn.addEventListener("click", () => { if (index > 0) show(index - 1); });
-        nextBtn.addEventListener("click", () => { if (index < images.length - 1) show(index + 1); });
+        function textFromContent(content) {
+            return (content || [])
+                .filter((block) => block.type === "text")
+                .map((block) => block.text)
+                .join(" ");
+        }
 
-        app.ontoolresult = ({ content, structuredContent }) => {
-            const imageContent = (content || []).filter((block) => block.type === "image");
-            const imageMetadata = structuredContent?.images || [];
-            images = imageContent.map((image, imageIndex) => ({
-                ...image,
-                ...(imageMetadata[imageIndex] || {}),
-            }));
-            if (images.length > 0) show(0);
+        function selectedImages() {
+            return images.filter((image) => selected.has(image.filename));
+        }
+
+        function updateActions() {
+            const selectedCount = selected.size;
+            count.textContent = `${selectedCount} image${selectedCount === 1 ? "" : "s"} selected`;
+            useButton.disabled = selectedCount === 0;
+            askButton.disabled = selectedCount === 0;
+            collageButton.disabled = selectedCount < 2 || selectedCount > 5;
+            if (selectedCount > 5) {
+                collageButton.title = "Select no more than five images to make a collage.";
+            } else {
+                collageButton.removeAttribute("title");
+            }
+        }
+
+        function makeImageCard(image) {
+            const card = document.createElement("article");
+            card.className = "card";
+
+            const preview = document.createElement("img");
+            preview.className = "card-image";
+            preview.src = `data:${image.mimeType || "image/jpeg"};base64,${image.data}`;
+            preview.alt = image.filename || "Image";
+            preview.loading = "lazy";
+            card.appendChild(preview);
+
+            const details = document.createElement("div");
+            details.className = "card-details";
+            const filename = document.createElement("span");
+            filename.className = "card-title";
+            filename.textContent = image.filename || "Image";
+            details.appendChild(filename);
+
+            if (image.description) {
+                const description = document.createElement("p");
+                description.className = "card-description";
+                description.textContent = image.description;
+                details.appendChild(description);
+            }
+
+            const label = document.createElement("label");
+            label.className = "select-label";
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.value = image.filename || "";
+            checkbox.setAttribute("aria-label", `Select ${image.filename || "image"}`);
+            checkbox.addEventListener("change", () => {
+                if (checkbox.checked) selected.add(image.filename);
+                else selected.delete(image.filename);
+                updateActions();
+            });
+            const labelText = document.createElement("span");
+            labelText.textContent = "Select";
+            label.append(checkbox, labelText);
+            details.appendChild(label);
+
+            card.appendChild(details);
+            return card;
+        }
+
+        function renderImages() {
+            gallery.replaceChildren(...images.map(makeImageCard));
+            actions.hidden = images.length === 0;
+            updateActions();
+        }
+
+        function filenamesText(items) {
+            return items.map((image) => image.filename).join(", ");
+        }
+
+        useButton.addEventListener("click", async () => {
+            const items = selectedImages();
+            try {
+                await app.updateModelContext({
+                    content: [{
+                        type: "text",
+                        text: `The user selected these image filenames from their image collection: ${filenamesText(items)}. Use them as image references if relevant to the user's next request.`,
+                    }],
+                });
+                status.textContent = `${items.length} image references ready for your next message.`;
+            } catch (error) {
+                status.textContent = `Couldn't share the selection with the chat: ${error.message}`;
+            }
+        });
+
+        askButton.addEventListener("click", () => {
+            askForm.hidden = false;
+            question.focus();
+        });
+
+        askForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const items = selectedImages();
+            const request = question.value.trim();
+            if (!request || items.length === 0) return;
+            try {
+                const result = await app.sendMessage({
+                    role: "user",
+                    content: [{
+                        type: "text",
+                        text: `${request}\n\nSelected image filenames: ${filenamesText(items)}`,
+                    }],
+                });
+                if (result?.isError) throw new Error("The host rejected the chat message.");
+                question.value = "";
+                askForm.hidden = true;
+                status.textContent = "Sent your question and selected filenames to chat.";
+            } catch (error) {
+                status.textContent = `Couldn't send the question to chat: ${error.message}`;
+            }
+        });
+
+        collageButton.addEventListener("click", async () => {
+            const items = selectedImages();
+            if (items.length < 2 || items.length > 5) return;
+            collageButton.disabled = true;
+            status.textContent = "Making your collage…";
+            generated.hidden = true;
+            generatedImage.replaceChildren();
+            try {
+                const result = await app.callServerTool({
+                    name: "generate_image",
+                    arguments: {
+                        prompt: "Create an aesthetic collage that combines all selected images into a single composition. Keep the main subject of each photo recognizable. Arrange the images with balanced spacing and a clear visual flow so they feel like one composition. Do not add text or captions.",
+                        reference_images: items.map((image) => image.filename),
+                    },
+                });
+                if (result?.isError) {
+                    throw new Error(textFromContent(result.content) || "The image tool reported an error.");
+                }
+                const outputData = result.structuredContent?.imageData?.[0];
+                const output = (result.content || []).find((block) => block.type === "image");
+                if (!outputData && !output?.data) throw new Error("The image tool returned no image.");
+                const image = document.createElement("img");
+                image.src = `data:${output?.mimeType || "image/png"};base64,${outputData || output.data}`;
+                image.alt = "Generated collage";
+                generatedImage.replaceChildren(image);
+                generated.hidden = false;
+                status.textContent = "Your collage is ready.";
+            } catch (error) {
+                status.textContent = `Couldn't make the collage: ${error.message}`;
+            } finally {
+                updateActions();
+            }
+        });
+
+        app.ontoolinput = ({ arguments: args }) => {
+            const total = Array.isArray(args?.filenames) ? args.filenames.length : 0;
+            showGalleryStatus(total ? `Loading ${total} image${total === 1 ? "" : "s"}…` : "Loading images…");
         };
 
-        await app.connect();
+        app.ontoolresult = ({ content, structuredContent, _meta, isError }) => {
+            selected.clear();
+            generated.hidden = true;
+            status.textContent = "";
+            if (isError) {
+                images = [];
+                renderImages();
+                showGalleryStatus(textFromContent(content) || "Couldn't load the images.", true);
+                return;
+            }
+            const imageData = _meta?.imageData || [];
+            const imageMetadata = structuredContent?.images || [];
+            images = imageMetadata.map((image, imageIndex) => ({
+                ...image,
+                data: imageData[imageIndex],
+            })).filter((image) => image.filename && image.data);
+            renderImages();
+            showGalleryStatus(images.length ? "" : "No images to show.");
+        };
+
+        app.ontoolcancelled = ({ reason }) => {
+            showGalleryStatus(reason ? `Loading was cancelled: ${reason}` : "Loading was cancelled.");
+        };
+
+        app.onhostcontextchanged = applyHostContext;
+        app.onerror = console.error;
+
+        try {
+            await app.connect();
+            applyHostContext(app.getHostContext());
+            capabilities = app.getHostCapabilities() || {};
+            useButton.hidden = !capabilities.updateModelContext;
+            askButton.hidden = !capabilities.message;
+            collageButton.hidden = !capabilities.serverTools;
+        } catch (error) {
+            showGalleryStatus(`Couldn't connect to the chat host: ${error.message}`, true);
+        }
     </script>
 </body>
 </html>

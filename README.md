@@ -25,15 +25,19 @@ The web application provides a simple search box and a gallery of matching resul
 
 ![Screenshot of the image search web application](screenshot_webapp.png)
 
-The MCP server is built with Python/FastMCP, and includes two tools that can be used by any MCP client, such as VS Code GitHub Copilot.
+The MCP server is built with Python/FastMCP, and includes tools that can be used by any MCP client, such as VS Code GitHub Copilot.
 
 The `image_search` tool attaches a thumbnail for each match to the tool result, so the agent can inspect the images directly in chat:
 
 ![Screenshot of GitHub Copilot searching the MCP server](screenshot_copilot_search.png)
 
-The `display_image_files` tool renders selected images in an interactive carousel using MCP apps:
+The `display_image_files` tool renders selected images in an interactive carousel using MCP apps. It sends the full-size images to the app in the result's `_meta` and returns only a text summary to the chat, so hosts don't show the images a second time. Clients without MCP Apps support see just that text; use `image_search` thumbnails there.
 
 ![GitHub Copilot displaying selected images in an MCP app carousel](screenshot_copilot_app.png)
+
+When MAI-Image-2.7 is enabled, `generate_image` creates an image from a prompt. Its optional `reference_images` list accepts up to five filenames from `image_search`, for example `["landscapes/lake.jpg", "landscapes/sunset.png"]`. Each reference must be a blob in the configured collection and no larger than 25 MB. Image URLs are not supported.
+
+For clients that advertise MCP Apps support, `generate_image` shows the result in a compact viewer with the prompt and reference names; the PNG is sent in `structuredContent` for UI rendering so it isn't also rendered as a standalone image. Other clients receive the inline PNG. Nothing is saved or indexed.
 
 This project uses the sample nature data set from [Vision Studio](https://learn.microsoft.com/azure/ai-services/computer-vision/overview-vision-studio).
 
@@ -57,6 +61,7 @@ However, you can try the [Azure pricing calculator](https://azure.com/e/8ffbe5b1
 * Azure AI Search: Standard tier, 1 replica. Pricing per hour. [Pricing](https://azure.microsoft.com/pricing/details/search/)
 * Azure Blob Storage: Standard tier with ZRS (Zone-redundant storage). Pricing per storage and read operations. [Pricing](https://azure.microsoft.com/pricing/details/storage/blobs/)
 * Azure Monitor: Pay-as-you-go tier. Costs based on data ingested. [Pricing](https://azure.microsoft.com/pricing/details/monitor/)
+* MAI-Image-2.7 (optional, off by default): Global Standard deployment. Pricing per generated image. [Pricing](https://azure.microsoft.com/pricing/details/ai-foundry-models/microsoft/)
 
 To reduce costs, you can switch to free SKUs for various services, but those SKUs may have limitations.
 
@@ -92,6 +97,23 @@ Execute the following command, if you don't have any pre-existing Azure services
 1. Run `azd up` - This will provision Azure resources and deploy this sample to those resources, including building the search index based on the files found under `pictures/`.
     * **Important**: Beware that the resources created by this command will incur immediate costs, primarily from the AI Search resource. These resources may accrue costs even if you interrupt the command before it is fully executed. You can run `azd down` or delete the resources manually to avoid unnecessary spending.
 1. After the application has been successfully deployed you will see a URL printed to the console.  Click that URL to interact with the application in your browser.
+
+### Optional: deploy MAI-Image-2.7
+
+The infrastructure can also deploy the [MAI-Image-2.7](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/use-foundry-models-mai-image) image generation model (preview), which enables the MCP server's `generate_image` tool. To deploy it, run:
+
+```shell
+azd env set DEPLOY_MAI_IMAGE true
+azd provision
+```
+
+This creates a separate Foundry account with the model deployment and gives your user and (when deployed) the MCP server identity the `Cognitive Services User` role on it. The account disables key authentication, so calls use a Microsoft Entra ID token.
+
+The model runs in `westcentralus` by default. It's also available in `westeurope`, `southindia` and `uaenorth`. To use one of those regions, run `azd env set AZURE_MAI_LOCATION <region>` before provisioning.
+
+After provisioning, `azd env get-values` includes `AZURE_MAI_ENDPOINT` and `AZURE_MAI_IMAGE_DEPLOYMENT`. To test it, send a request to `$AZURE_MAI_ENDPOINT/mai/v1/images/generations` with the deployment name as `model`. The response contains a base64-encoded PNG.
+
+The tool accepts `prompt`, optional `reference_images` (blob names from `image_search`), optional `width` and `height` (each at least 768), and `transparent_background`. With no references it uses the generations API; with references it uses the edits API. Generated images are returned inline and are not persisted.
 
 ## How the indexer works
 
@@ -166,6 +188,23 @@ To add new images to the search index after the initial deployment:
    ```
 
   The script skips blobs that already exist, so only new files will be uploaded. The indexer will then vectorize and index the new images.
+
+### Switch the local demo to a private dataset
+
+You can keep the sample index and use a second index on the **same** Search service. In an azd environment with the existing deployment's Search, Storage, Vision, and OpenAI settings, set:
+
+```shell
+azd env set AZURE_SEARCH_INDEX closet-index
+azd env set AZURE_IMAGE_CONTAINER closet-images
+azd env set IMAGE_SOURCE_DIRECTORY "/absolute/path/to/converted-photos"
+python app/backend/setup_search_service.py
+```
+
+Choose **unused** index and container names for a new dataset. Setup uploads only top-level JPEG, PNG, GIF, or WebP files to the private container, refuses a public container, and creates a separate data source, skillset, and indexer prefixed with `<index>-images-`. No `azd up` or new Azure service is needed. Indexing uses the existing AI services and incurs usage charges.
+
+Restart both local endpoints after selecting an environment. The local web app serves the matching photos from `IMAGE_SOURCE_DIRECTORY` (keep that folder in place); MCP reads from the private blob container. The local startup commands above bind both endpoints to loopback for a private dataset. Neither demo endpoint authenticates callers.
+
+To switch back, select the original azd environment and restart both endpoints. If you changed the original environment instead, restore its previous `AZURE_SEARCH_INDEX` and unset `AZURE_IMAGE_CONTAINER` and `IMAGE_SOURCE_DIRECTORY`. Do **not** run `azd down` to remove a dataset: it shares the backing resources with the original demo.
 
 ## Clean up
 

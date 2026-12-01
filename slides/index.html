@@ -1,0 +1,1399 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+		<title>MCP images, Apps, and App interactions: the flows</title>
+		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4.1.0/dist/reset.css">
+		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4.1.0/dist/reveal.css">
+		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4.1.0/dist/theme/simple.css" id="theme">
+		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/a11y-light.min.css">
+		<style>
+		:root {
+			--ink: #0f172a;
+			--muted: #64748b;
+			--line: #cbd5e1;
+			--user: #475569;
+			--llm: #6d28d9;
+			--host: #0b5cad;
+			--view: #b11f4b;
+			--server: #0f766e;
+			--azure: #b45309;
+			--bad: #b91c1c;
+			--good: #15803d;
+			--sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+			--mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+		}
+
+		.reveal {
+			background: #fff;
+			font-family: var(--sans);
+			color: var(--ink);
+		}
+
+		.reveal .slides { text-align: left; }
+		#architecture { --muted: var(--ink); }
+		#architecture > h2 { margin-bottom: 28px; }
+
+		.reveal .slides section.diagram {
+			box-sizing: border-box;
+			height: 720px;
+			padding: 22px 40px 0;
+		}
+
+		.reveal section.diagram h2 {
+			font-family: inherit;
+			font-size: 34px;
+			font-weight: 700;
+			letter-spacing: -0.01em;
+			line-height: 1.15;
+			color: var(--ink);
+			text-transform: none;
+			margin: 0;
+			padding: 0;
+		}
+
+		.reveal section.diagram .lede {
+			font-size: 18px;
+			line-height: 1.35;
+			color: var(--muted);
+			margin: 4px 0 14px;
+		}
+
+		.reveal section.diagram code.inline {
+			font-family: var(--mono);
+			font-size: 0.92em;
+			background: #f1f5f9;
+			padding: 0 0.25em;
+			border-radius: 4px;
+		}
+
+		.reveal section.diagram .foot {
+			font-size: 15px;
+			color: var(--muted);
+			margin: 8px 0 0;
+		}
+
+		/* ---------- shared SVG styling ---------- */
+		.reveal svg text { font-family: var(--sans); fill: var(--ink); }
+		.reveal svg .mono { font-family: var(--mono); }
+		.reveal svg .muted { fill: var(--muted); }
+		.reveal svg .b { font-weight: 700; }
+		.reveal svg .sb { font-weight: 600; }
+		.reveal svg .mid { text-anchor: middle; }
+		.reveal svg .end { text-anchor: end; }
+		.reveal svg .c { fill: var(--c); }
+		.reveal svg .tint { fill: color-mix(in srgb, var(--c) 8%, white); stroke: var(--c); stroke-width: 1.6; }
+		.reveal svg .tint-strong { fill: color-mix(in srgb, var(--c) 16%, white); stroke: var(--c); stroke-width: 1.6; }
+		.reveal svg .soft { fill: #f8fafc; stroke: #e2e8f0; stroke-width: 1.2; }
+		.reveal svg .halo { paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
+
+		.conn { stroke: var(--c, var(--muted)); stroke-width: 2.2; fill: none; stroke-dasharray: 7 6; animation: flow 1.1s linear infinite; }
+		@keyframes flow { to { stroke-dashoffset: -26; } }
+
+		/* curved routes: draw, then flowing highlight */
+		.route { fill: none; stroke: var(--c); stroke-width: 2.6; stroke-linecap: round; }
+		.route.thick { stroke-width: 4; }
+		.fragment.visible .route { stroke-dasharray: 1; animation: draw-path 0.8s ease-out both; }
+		.route-flow { fill: none; stroke: #fff; stroke-opacity: 0.85; stroke-width: 1.6; stroke-dasharray: 2 14; stroke-linecap: round; animation: flow 1.1s linear infinite; }
+		.head { fill: var(--c); }
+		.fragment.visible .head { animation: fade-in 0.3s 0.65s both; }
+		.fragment.visible .route-flow { animation: fade-in 0.3s 0.65s both, flow 1.1s linear infinite; }
+		@keyframes draw-path { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+		@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+		/* ---------- sequence diagrams ---------- */
+		.seq-layout { display: flex; gap: 20px; align-items: flex-start; }
+		.seq-col { flex: none; }
+		svg.seq { display: block; overflow: visible; }
+		svg.seq .actor rect { fill: color-mix(in srgb, var(--c) 10%, white); stroke: var(--c); stroke-width: 1.6; }
+		svg.seq .actor .name { font-size: 16px; font-weight: 700; fill: var(--c); text-anchor: middle; }
+		svg.seq .actor .asub { font-size: 12px; fill: var(--muted); text-anchor: middle; }
+		svg.seq .actor .lifeline { stroke: var(--c); stroke-opacity: 0.4; stroke-width: 1.6; stroke-dasharray: 3 5; }
+		svg.seq .actor.dim { opacity: 0.38; }
+
+		svg.seq .rowhl { fill: #fef3c7; opacity: 0; transition: opacity 0.25s; }
+		svg.seq .step.current-fragment .rowhl { opacity: 0.85; }
+		svg.seq .numc { fill: #fff; stroke: #94a3b8; stroke-width: 1.4; transition: fill 0.25s, stroke 0.25s; }
+		svg.seq .numt { font-size: 11.5px; font-weight: 700; fill: #64748b; text-anchor: middle; }
+		svg.seq .step.current-fragment .numc { fill: var(--ink); stroke: var(--ink); }
+		svg.seq .step.current-fragment .numt { fill: #fff; }
+
+		svg.seq .lbl { font-family: var(--mono); font-size: 14.5px; font-weight: 600; fill: var(--ink); text-anchor: middle; }
+		svg.seq .lbl.prose { font-family: var(--sans); font-size: 15px; }
+		svg.seq .sub { font-size: 12.5px; fill: var(--muted); text-anchor: middle; }
+		svg.seq .lbl, svg.seq .sub, svg.seq .dtext { paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
+		svg.seq .step.current-fragment .lbl, svg.seq .step.current-fragment .sub { stroke: #fef3c7; }
+
+		svg.seq .arrow line { stroke: var(--c); stroke-width: 2.2; }
+		svg.seq .res .arrow line { stroke-dasharray: 7 5; }
+		svg.seq .note .arrow line { stroke-dasharray: 1.5 5; stroke-linecap: round; stroke-width: 2.4; }
+		svg.seq .act .arrow line { stroke-width: 1.6; }
+		svg.seq .packet { fill: var(--c); opacity: 0; }
+		svg.seq .step.current-fragment .packet { animation: travel 0.95s cubic-bezier(0.45, 0, 0.25, 1) 0.1s both; }
+		@keyframes travel {
+			0% { opacity: 0; transform: translateX(0); }
+			12% { opacity: 1; }
+			88% { opacity: 1; }
+			100% { opacity: 0; transform: translateX(var(--dx)); }
+		}
+		svg.seq .step.visible .arrow { animation: draw 0.5s ease-out both; }
+		svg.seq .step.visible .arrow.rtl { animation-name: draw-rtl; }
+		@keyframes draw {
+			from { clip-path: inset(-14px 100% -14px -14px); }
+			to { clip-path: inset(-14px -14px -14px -14px); }
+		}
+		@keyframes draw-rtl {
+			from { clip-path: inset(-14px -14px -14px 100%); }
+			to { clip-path: inset(-14px -14px -14px -14px); }
+		}
+		svg.seq .step.visible .lbl, svg.seq .step.visible .sub { animation: fade-in 0.35s 0.2s both; }
+		svg.seq .selfbox { fill: color-mix(in srgb, var(--c) 12%, white); stroke: var(--c); stroke-width: 1.5; }
+		svg.seq .selflbl { font-size: 13.5px; font-weight: 600; fill: var(--c); text-anchor: middle; }
+		svg.seq .step.visible .selfg { animation: pop 0.45s ease-out both; transform-box: fill-box; transform-origin: center; }
+		@keyframes pop { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+		svg.seq .sub.side { text-anchor: start; }
+		svg.seq .sub.side.left { text-anchor: end; }
+
+		svg.seq .divider line { stroke: #94a3b8; stroke-width: 1.2; stroke-dasharray: 4 4; }
+		svg.seq .divider rect { fill: #f1f5f9; stroke: #94a3b8; stroke-width: 1.2; }
+		svg.seq .dtext { font-size: 13.5px; font-weight: 700; fill: #334155; text-anchor: middle; }
+		svg.seq .group path { fill: none; stroke: #94a3b8; stroke-width: 1.6; }
+		svg.seq .group text { font-size: 12px; font-weight: 700; fill: #64748b; text-anchor: middle; letter-spacing: 0.04em; }
+
+		.legend { display: flex; gap: 18px; font-size: 13px; color: var(--muted); margin-top: 6px; padding-left: 30px; align-items: center; }
+		.legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+		/* ---------- payload panel ---------- */
+		.panel { position: relative; flex: 1; min-width: 0; height: 560px; }
+		.panel .card {
+			position: absolute; top: 0; left: 0; right: 0;
+			background: #f8fafc;
+			border: 1px solid #e2e8f0;
+			border-top: 4px solid var(--c, #94a3b8);
+			border-radius: 12px;
+			padding: 10px 14px 12px;
+			box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.05);
+			max-height: 560px;
+			overflow: hidden;
+			box-sizing: border-box;
+		}
+		.reveal .panel .card.fragment { transform: translateY(8px); transition: opacity 0.3s, transform 0.3s, visibility 0.3s; }
+		.reveal .panel .card.fragment.visible { transform: none; }
+		.reveal .panel .card.visible:has(~ .card.visible) { opacity: 0 !important; visibility: hidden !important; }
+		.reveal .panel:has(.card.visible) .card.base { opacity: 0; visibility: hidden; }
+		.panel .cap { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; margin: 0 0 8px; line-height: 1.25; }
+		.panel .cap .no { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12px; display: grid; place-items: center; }
+		.panel .cap .dir { margin-left: auto; font-weight: 600; font-size: 12.5px; color: var(--c); white-space: nowrap; }
+		.reveal .panel pre { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; width: auto; font-size: 1em; }
+		.reveal .panel pre code {
+			font-family: var(--mono);
+			font-size: 12.5px;
+			line-height: 1.45;
+			white-space: pre-wrap;
+			word-break: break-word;
+			max-height: none;
+			overflow: visible;
+			padding: 0 !important;
+			background: transparent !important;
+		}
+		.reveal .panel pre code .ln { display: block; padding-left: calc(var(--i) * 1ch); text-indent: calc(var(--i) * -1ch); }
+		.panel .note { font-size: 13.5px; line-height: 1.4; color: #475569; margin: 8px 0 0; }
+		.panel .note code, .panel .prose code { font-family: var(--mono); font-size: 0.92em; background: #e2e8f0; padding: 0 0.25em; border-radius: 4px; }
+		.panel .prose { font-size: 15px; line-height: 1.45; color: #334155; margin: 0; }
+		.panel .prose + .prose { margin-top: 8px; }
+		.panel .bubble { display: inline-block; background: #e2e8f0; border-radius: 14px; padding: 6px 12px; font-size: 15px; margin: 2px 0 8px; }
+		.panel .thumbs { display: flex; gap: 10px; margin: 6px 0 4px; }
+		.panel .thumbs svg { width: 64px; height: 86px; border-radius: 6px; border: 1px solid #e2e8f0; background: #fff; }
+		</style>
+	</head>
+	<body>
+		<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+			<defs id="global-defs">
+				<g id="dress-hanger" fill="none" stroke="#887d72" stroke-width="1.3" stroke-linejoin="round">
+					<path d="M28 5a2 2 0 1 1 3 1.7L30 8v1l15 7q1 2-1 2H16q-2 0-1-2l15-7"/>
+				</g>
+				<pattern id="garden-print" width="12" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(12)">
+					<rect width="12" height="14" fill="#e1cea3"/>
+					<path d="M2 14Q8 8 6 2M5 10Q1 10 2 7Q5 7 5 10M6 6Q10 3 11 5Q10 8 6 6" fill="#617059"/>
+					<path d="M6 3C2 4 2 0 5 1C6-1 9 0 8 2C11 4 8 6 6 3Z" fill="#a45738"/>
+					<circle cx="6.4" cy="2.5" r=".9" fill="#efb74c"/><circle cx="10" cy="11" r="1.4" fill="#6c7684"/>
+				</pattern>
+				<pattern id="dark-calico" width="7" height="8" patternUnits="userSpaceOnUse">
+					<rect width="7" height="8" fill="#292827"/>
+					<circle cx="2" cy="2" r=".75" fill="#b5916a"/><path d="m4 6 1-1" stroke="#839486" stroke-width=".9"/>
+				</pattern>
+				<pattern id="flower-border" width="10" height="9" patternUnits="userSpaceOnUse">
+					<rect width="10" height="9" fill="#303733"/>
+					<path d="M0 7Q5 3 10 6M2 6Q0 3 2 2Q5 3 4 5M7 6Q8 2 10 3Q10 6 7 6" fill="#55867b"/>
+					<path d="M4 4C1 3 2 1 4 2C5-1 8 1 7 3C10 4 7 7 5 5Z" fill="#ca7846"/>
+				</pattern>
+				<symbol id="dress-a" viewBox="0 0 60 80">
+					<title>Floral sundress with shoulder straps and a gathered waist</title>
+					<rect width="60" height="80" rx="6" fill="#f7f4ed"/>
+					<use href="#dress-hanger"/>
+					<path d="M21 21V13l3-1v9q6 2 12 0v-9l3 1v8l-1 16q6 8 11 34-3 4-8 2-4 3-10 1-5 3-11 0-5 2-9-2 4-25 11-35Z" fill="url(#garden-print)" stroke="#75664f" stroke-width=".9"/>
+					<path d="M22 37q8 2 16 0m-13 2q-4 13-6 28m13-28q-1 16 1 31" fill="none" stroke="#75664f" stroke-width=".8"/>
+				</symbol>
+				<symbol id="dress-b" viewBox="0 0 60 80">
+					<title>Dark sleeveless V-neck dress with buttons and a floral hem</title>
+					<rect width="60" height="80" rx="6" fill="#f7f4ed"/>
+					<use href="#dress-hanger"/>
+					<path d="M20 14l4-2q2 9 6 15 4-6 6-15l4 2q-1 9 2 14l3 44q-14 4-30 1l4-45q3-5 1-14Z" fill="url(#dark-calico)" stroke="#282724" stroke-width=".9"/>
+					<path d="M16 62q14 2 28-1l1 11q-14 4-30 1Z" fill="url(#flower-border)"/>
+					<path d="M30 30v28" fill="none" stroke="#191918"/>
+					<g fill="#c6ac87"><circle cx="30" cy="32" r=".85"/><circle cx="30" cy="38" r=".85"/><circle cx="30" cy="44" r=".85"/><circle cx="30" cy="50" r=".85"/></g>
+				</symbol>
+				<symbol id="collage" viewBox="0 0 150 110">
+					<rect width="150" height="110" rx="8" fill="#fef3c7"/>
+					<circle cx="128" cy="18" r="9" fill="#fcd34d"/>
+					<g transform="rotate(-6 45 55)">
+						<rect x="14" y="11" width="62" height="86" rx="4" fill="#fff" stroke="#e5e7eb"/>
+						<use href="#dress-a" x="17" y="14" width="56" height="80"/>
+					</g>
+					<g transform="rotate(5 105 55)">
+						<rect x="74" y="13" width="62" height="86" rx="4" fill="#fff" stroke="#e5e7eb"/>
+						<use href="#dress-b" x="77" y="16" width="56" height="80"/>
+					</g>
+				</symbol>
+			</defs>
+		</svg>
+
+		<div class="reveal">
+			<div class="slides">
+
+				<!-- 1. Architecture -->
+				<section class="diagram" id="architecture">
+					<h2>MCP server architecture</h2>
+					<svg class="fig" width="1200" height="556" viewBox="0 0 1200 556" role="img" aria-label="The host contains the chat UI, App View, model, MCP client and App bridge. On the FastMCP server, image_search returns images, display_image_files links to image-viewer.html, and generate_image links to generated-image.html. Foundry IQ runs hybrid search on LLM-written photo descriptions and image embedding vectors.">
+						<!-- You -->
+						<g style="--c: var(--user)">
+							<circle cx="30" cy="269" r="13" class="tint-strong"/>
+							<path d="M8 304 C8 280 52 280 52 304 Z" class="tint-strong"/>
+							<text x="30" y="326" class="mid b" font-size="16">You</text>
+							<path d="M54 284 L92 284" class="conn"/>
+						</g>
+
+						<!-- Host -->
+						<g style="--c: var(--host)">
+							<rect x="76" y="6" width="470" height="544" rx="18" class="tint"/>
+							<text x="96" y="36" class="b c" font-size="21">MCP Host</text>
+							<text x="210" y="36" class="muted" font-size="13">e.g. GitHub Copilot, VS Code</text>
+						</g>
+
+						<!-- Chat UI, with the App View rendered inline in the conversation -->
+						<g style="--c: var(--host)">
+							<rect x="92" y="54" width="190" height="478" rx="12" fill="#fff" stroke="#cbd5e1" stroke-width="1.4"/>
+							<text x="106" y="78" class="b" font-size="14">Chat UI</text>
+							<rect x="138" y="90" width="134" height="24" rx="12" fill="#e2e8f0"/>
+							<text x="205" y="106" class="mid" font-size="11">find summer dresses</text>
+							<rect x="104" y="124" width="140" height="22" rx="7" fill="#f1f5f9" stroke="#e2e8f0"/>
+							<text x="112" y="139" class="mono" font-size="10.5">▸ image_search</text>
+							<rect x="104" y="152" width="140" height="22" rx="7" fill="#f1f5f9" stroke="#e2e8f0"/>
+							<text x="112" y="167" class="mono" font-size="10.5">▸ display_image_files</text>
+
+							<g style="--c: var(--view)">
+								<rect x="100" y="184" width="174" height="228" rx="10" class="tint" stroke-dasharray="6 4"/>
+								<text x="110" y="205" class="b c" font-size="13.5">MCP App View</text>
+								<text x="110" y="221" class="muted" font-size="11">sandboxed iframe</text>
+								<rect x="108" y="230" width="76" height="100" rx="6" fill="#fff" stroke="#e2e8f0"/>
+								<use href="#dress-a" x="110" y="232" width="72" height="96"/>
+								<rect x="190" y="230" width="76" height="100" rx="6" fill="#fff" stroke="#e2e8f0"/>
+								<use href="#dress-b" x="192" y="232" width="72" height="96"/>
+								<rect x="108" y="340" width="50" height="22" rx="11" class="tint-strong"/>
+								<text x="133" y="355" class="mid" font-size="10.5">Use</text>
+								<rect x="163" y="340" width="50" height="22" rx="11" class="tint-strong"/>
+								<text x="188" y="355" class="mid" font-size="10.5">Ask</text>
+								<rect x="218" y="340" width="48" height="22" rx="11" class="tint-strong"/>
+								<text x="242" y="355" class="mid" font-size="10.5">Collage</text>
+								<text x="110" y="384" class="muted" font-size="11">HTML from a ui:// resource,</text>
+								<text x="110" y="399" class="muted" font-size="11">talks only to the host</text>
+							</g>
+
+							<rect x="104" y="424" width="160" height="44" rx="12" class="tint"/>
+							<text x="116" y="442" font-size="11">Here are two summer</text>
+							<text x="116" y="457" font-size="11">dresses from your closet.</text>
+							<rect x="104" y="494" width="166" height="26" rx="13" fill="#fff" stroke="#cbd5e1"/>
+							<text x="116" y="511" class="muted" font-size="11">Ask anything…</text>
+						</g>
+
+						<!-- Model, MCP client, App bridge -->
+						<g style="--c: var(--llm)">
+							<rect x="392" y="54" width="138" height="104" rx="12" class="tint-strong"/>
+							<text x="461" y="98" class="mid b c" font-size="16">Model</text>
+							<text x="461" y="118" class="mid muted" font-size="12">LLM</text>
+						</g>
+						<g style="--c: var(--host)">
+							<rect x="392" y="210" width="138" height="100" rx="12" class="tint-strong"/>
+							<text x="461" y="246" class="mid b c" font-size="15">MCP client</text>
+							<text x="461" y="266" class="mid muted" font-size="11.5">one session</text>
+							<text x="461" y="282" class="mid muted" font-size="11.5">per server</text>
+							<rect x="392" y="372" width="138" height="100" rx="12" class="tint-strong"/>
+							<text x="461" y="408" class="mid b c" font-size="15">App bridge</text>
+							<text x="461" y="428" class="mid muted" font-size="11.5">handles ui/*,</text>
+							<text x="461" y="444" class="mid muted" font-size="11.5">proxies tools/call</text>
+						</g>
+						<g style="--c: #94a3b8">
+							<path d="M282 106 L392 106" class="conn"/>
+							<path d="M461 158 L461 210" class="conn"/>
+							<path d="M461 372 L461 310" class="conn"/>
+							<path d="M274 398 L392 398" class="conn"/>
+						</g>
+						<text x="470" y="189" class="muted" font-size="11.5">tool calls</text>
+						<text x="470" y="345" class="muted" font-size="11.5">proxied calls</text>
+						<text x="337" y="98" class="mid muted" font-size="11.5">prompts</text>
+						<text x="337" y="390" class="mid mono" font-size="11.5" style="fill: var(--view)">postMessage</text>
+						<text x="337" y="416" class="mid muted" font-size="11">JSON-RPC</text>
+
+						<!-- Server -->
+						<g class="fragment" data-fragment-index="0">
+							<g style="--c: var(--server)">
+								<path d="M530 260 L630 260" class="conn"/>
+								<text x="580" y="248" class="mid b c" font-size="13">MCP</text>
+								<text x="588" y="280" class="mid muted" font-size="11">JSON-RPC</text>
+								<text x="588" y="294" class="mid muted" font-size="11">over HTTP</text>
+								<g transform="translate(0 49)">
+									<rect x="630" y="6" width="300" height="410" rx="18" class="tint"/>
+									<text x="650" y="36" class="b c" font-size="21">MCP server</text>
+									<rect x="650" y="46" width="92" height="24" rx="12" fill="var(--server)"/><text x="696" y="63" class="mid mono b" font-size="13.5" style="fill:#fff">FastMCP</text>
+									<text x="650" y="90" class="muted b" font-size="11" letter-spacing="0.08em">TOOLS</text>
+									<rect x="650" y="100" width="270" height="50" rx="10" fill="#fff" stroke="var(--server)" stroke-width="1.3"/>
+									<text x="664" y="122" class="mono b" font-size="14">image_search</text>
+									<text x="664" y="140" class="muted" font-size="12">returns image content</text>
+									<rect x="650" y="160" width="270" height="50" rx="10" fill="#fff" stroke="var(--server)" stroke-width="1.3"/>
+									<text x="664" y="182" class="mono b" font-size="14">display_image_files</text>
+									<text x="664" y="200" class="muted" font-size="12">renders an MCP App (gallery)</text>
+									<rect x="650" y="220" width="270" height="50" rx="10" fill="#fff" stroke="var(--server)" stroke-width="1.3"/>
+									<text x="664" y="242" class="mono b" font-size="14">generate_image</text>
+									<text x="664" y="260" class="muted" font-size="12">MCP App, or image content fallback</text>
+									<text x="650" y="304" class="muted b" font-size="11" letter-spacing="0.08em">UI RESOURCES</text>
+									<rect x="650" y="314" width="270" height="38" rx="10" fill="#fff" stroke="var(--view)" stroke-width="1.3"/>
+									<text x="658" y="338" class="mono" font-size="11" style="fill: var(--view)">ui://image-search/generated-image.html</text>
+									<rect x="650" y="362" width="270" height="38" rx="10" fill="#fff" stroke="var(--view)" stroke-width="1.3"/>
+									<text x="658" y="386" class="mono" font-size="11" style="fill: var(--view)">ui://image-search/image-viewer.html</text>
+									<g fill="none" stroke="var(--view)" stroke-width="1.3">
+										<path d="M650 185 A15 98 0 0 0 650 381"/>
+										<path d="M650 245 A8 44 0 0 0 650 333"/>
+									</g>
+								</g>
+							</g>
+						</g>
+
+						<!-- Azure -->
+						<g class="fragment" data-fragment-index="1">
+							<g style="--c: var(--azure)">
+								<path d="M930 260 L1000 260" class="conn"/>
+								<text x="965" y="248" class="mid b c" font-size="11.5">Entra ID</text>
+							</g>
+							<g style="--c: var(--azure)" transform="translate(0 46)">
+								<rect x="1000" y="38" width="200" height="352" rx="18" class="tint"/>
+								<text x="1018" y="68" class="b c" font-size="21">Azure</text>
+								<rect x="1014" y="86" width="172" height="118" rx="10" fill="#fff" stroke="var(--azure)" stroke-width="1.3"/>
+								<text x="1026" y="110" class="b" font-size="14">Foundry IQ</text>
+								<text x="1026" y="130" class="muted" font-size="11.5">hybrid search on:</text>
+								<text x="1026" y="150" font-size="11.5">• LLM-written photo</text>
+								<text x="1036" y="166" font-size="11.5">descriptions</text>
+								<text x="1026" y="188" font-size="11.5">• Image embedding vectors</text>
+								<rect x="1014" y="218" width="172" height="80" rx="10" fill="#fff" stroke="var(--azure)" stroke-width="1.3"/>
+								<text x="1026" y="242" class="b" font-size="14">Blob Storage</text>
+								<text x="1026" y="262" font-size="11.5">original closet photos</text>
+								<text x="1026" y="280" class="muted" font-size="11">JPEG, ~1–1.5 MB each</text>
+								<rect x="1014" y="312" width="172" height="62" rx="10" fill="#fff" stroke="var(--azure)" stroke-width="1.3"/>
+								<text x="1026" y="336" class="b" font-size="14">MAI-Image-2.7</text>
+								<text x="1026" y="355" class="muted" font-size="11.5">image generation API</text>
+							</g>
+						</g>
+					</svg>
+					<aside class="notes">
+						MCP Host = the app the user runs (GitHub Copilot, VS Code). It coordinates the model, one MCP client per server, and sandboxed MCP App Views rendered inline in the chat.
+						App bridge = host-side code that talks to the View over postMessage (JSON-RPC). It handles ui/initialize, delivers tool inputs/results, proxies permitted server tool calls, and handles chat/context requests.
+						The MCP Apps TypeScript SDK (@modelcontextprotocol/ext-apps) ships an AppBridge class for hosts, and an App class for Views; hosts can also implement the protocol themselves. Not part of our FastMCP server.
+						<a href="https://github.com/modelcontextprotocol/ext-apps/blob/main/src/app-bridge.ts">AppBridge SDK implementation</a>.
+						Views never talk to the server directly: they send JSON-RPC over postMessage to the host, which proxies tools/call and resources/read (MCP Apps spec, "Lifecycle" and "Communication").
+						Server: FastMCP over Streamable HTTP. Tools link to UI resources with _meta.ui.resourceUri. Server → Azure uses Entra ID (no keys).
+						<a href="https://learn.microsoft.com/en-us/azure/search/whats-new#azure-ai-search-is-now-foundry-iq">Azure AI Search was renamed to Foundry IQ in November 2026</a>; existing APIs and SDK names are unchanged.
+					</aside>
+				</section>
+
+				<!-- 2. Handshake -->
+				<section class="diagram" id="handshake">
+					<h2>Handshake: the client says it can render Apps</h2>
+					<p class="lede">Once per session. <code class="inline">initialize</code> negotiates capabilities; <code class="inline">tools/list</code> and <code class="inline">resources/read</code> describe the UI.</p>
+					<div class="seq-layout">
+						<div class="seq-col"><div data-seq="handshake"></div><div class="legend" data-legend="req,res,note,self"></div></div>
+						<div class="panel" data-panel="handshake">
+							<div class="card base" style="--c: var(--host)">
+								<div class="cap">Connect</div>
+								<p class="prose">The host's MCP client opens a session to <code>http://localhost:8001/mcp</code> (Streamable HTTP).</p>
+								<p class="prose">Each step shows the JSON-RPC message on the wire.</p>
+							</div>
+						</div>
+					</div>
+					<aside class="notes">
+						Core MCP lifecycle: initialize → result → notifications/initialized.
+						MCP Apps spec, "Client&lt;&gt;Server Capability Negotiation": clients advertise support with capabilities.extensions["io.modelcontextprotocol/ui"] and a required mimeTypes list containing "text/html;profile=mcp-app". Servers SHOULD check this before registering UI tools.
+						FastMCP keeps the client's capabilities on the session; ctx.client_supports_extension(UI_EXTENSION_ID) reads them.
+						tools/list: tools carry _meta.ui.resourceUri. resources/read returns mimeType text/html;profile=mcp-app, and _meta.ui.csp lists allowed origins (unpkg.com for the ext-apps SDK). Hosts MAY prefetch UI resources.
+					</aside>
+				</section>
+
+				<!-- 3. image_search -->
+				<section class="diagram" id="image-search">
+					<h2><code class="inline">image_search</code> → image content blocks</h2>
+					<p class="lede">Plain MCP: the tool result carries thumbnails that the model can look at.</p>
+					<div class="seq-layout">
+						<div class="seq-col"><div data-seq="search"></div><div class="legend" data-legend="req,res,self"></div></div>
+						<div class="panel" data-panel="search">
+							<div class="card base" style="--c: var(--user)">
+								<div class="cap">You ask</div>
+								<div class="bubble">Find my summer dresses</div>
+								<p class="prose">The model decides to call <code>image_search</code>.</p>
+							</div>
+						</div>
+					</div>
+					<aside class="notes">
+						Hybrid search: keyword search over verbalized_image (descriptions written by a chat model at indexing time) plus a vector query that Foundry IQ vectorizes with the AI Vision vectorizer into the same space as the image embeddings.
+						Server resizes originals to ≤256px thumbnails before returning ImageContent blocks, to keep image tokens down.
+						Core spec (Tools → Structured Content): a tool that returns structuredContent SHOULD also return the serialized JSON in a TextContent block for backwards compatibility. image_search returns filenames only in structuredContent.
+					</aside>
+				</section>
+
+				<!-- 4. display_image_files -->
+				<section class="diagram" id="display">
+					<h2><code class="inline">display_image_files</code> → an MCP App</h2>
+					<p class="lede">The host loads the gallery View while the tool runs, then hands it the result.</p>
+					<div class="seq-layout">
+						<div class="seq-col"><div data-seq="display"></div><div class="legend" data-legend="req,res,note,self"></div></div>
+						<div class="panel" data-panel="display">
+							<div class="card base" style="--c: var(--llm)">
+								<div class="cap">Show them in the gallery</div>
+								<p class="prose">The model passes the filenames (and descriptions) it got from <code>image_search</code>.</p>
+								<p class="prose">The tool's <code>_meta.ui.resourceUri</code> tells the host which View to render.</p>
+							</div>
+						</div>
+					</div>
+					<aside class="notes">
+						MCP Apps spec, "Lifecycle": the host sends tools/call and, in parallel, renders the iframe; the View sends ui/initialize, gets McpUiInitializeResult, sends ui/notifications/initialized; the host sends tool-input (and optional tool-input-partial), then tool-result (or tool-cancelled).
+						ext-apps SDK 0.4.0 (used by the gallery) sends protocolVersion "2025-11-21"; the current draft spec's LATEST_PROTOCOL_VERSION is "2026-01-26".
+						The gallery only shows its Use / Ask / Collage buttons when hostCapabilities includes updateModelContext, message and serverTools.
+						Request ids are illustrative.
+					</aside>
+				</section>
+
+				<!-- 5. Data routing -->
+				<section class="diagram" id="routing">
+					<h2>Who sees which part of the result</h2>
+					<p class="lede">One <code class="inline">CallToolResult</code>, three audiences.</p>
+					<svg class="fig" width="1200" height="520" viewBox="0 0 1200 520" role="img" aria-label="content goes to the model and may show in chat; the whole result goes to the View; structuredContent and _meta are not for the model.">
+						<g style="--c: var(--server)">
+							<rect x="10" y="6" width="480" height="508" rx="16" fill="#fff" stroke="#94a3b8" stroke-width="1.4"/>
+							<text x="28" y="36" class="b" font-size="19">CallToolResult</text>
+							<text x="176" y="36" class="muted" font-size="13">from display_image_files</text>
+							<rect x="26" y="54" width="448" height="118" rx="10" class="soft"/>
+							<text x="42" y="80" class="mono b" font-size="15">content</text>
+							<text x="42" y="104" class="mono" font-size="12">[{"type": "text",</text>
+							<text x="42" y="122" class="mono" font-size="12">  "text": "Retrieved 2 images: IMG_2616.jpg</text>
+							<text x="42" y="140" class="mono" font-size="12">   (A floral-print dress …); IMG_2606.jpg</text>
+							<text x="42" y="158" class="mono" font-size="12">   (A sleeveless, V-neck dress …)."}]</text>
+							<rect x="26" y="188" width="448" height="158" rx="10" class="soft"/>
+							<text x="42" y="214" class="mono b" font-size="15">structuredContent</text>
+							<text x="42" y="238" class="mono" font-size="12">{"images": [</text>
+							<text x="42" y="256" class="mono" font-size="12">  {"filename": "IMG_2616.jpg",</text>
+							<text x="42" y="274" class="mono" font-size="12">   "description": "A floral-print dress …",</text>
+							<text x="42" y="292" class="mono" font-size="12">   "mimeType": "image/jpeg", "width": 1603,</text>
+							<text x="42" y="310" class="mono" font-size="12">   "height": 3430, "format": "JPEG",</text>
+							<text x="42" y="328" class="mono" font-size="12">   "sizeBytes": 1346952}, …]}</text>
+							<rect x="26" y="362" width="448" height="140" rx="10" class="soft"/>
+							<text x="42" y="388" class="mono b" font-size="15">_meta</text>
+							<text x="42" y="412" class="mono" font-size="12">{"imageData": [</text>
+							<text x="42" y="430" class="mono" font-size="12">  "/9j/4AAQSkZJRgABAQAAAQAB…",</text>
+							<text x="42" y="448" class="mono" font-size="12">  "/9j/4AAQSkZJRgABAQAAAQAB…"]}</text>
+							<text x="42" y="482" class="muted" font-size="12.5">base64 full-size originals, ~1.7 MB of text each</text>
+						</g>
+
+						<g style="--c: var(--llm)">
+							<rect x="830" y="16" width="360" height="114" rx="14" class="tint"/>
+							<text x="850" y="46" class="b c" font-size="18">Model context</text>
+							<text x="850" y="68" class="muted" font-size="13">what the LLM reads</text>
+						</g>
+						<g style="--c: var(--host)">
+							<rect x="830" y="158" width="360" height="100" rx="14" class="tint"/>
+							<text x="850" y="188" class="b c" font-size="18">Host chat UI</text>
+							<text x="850" y="210" class="muted" font-size="13">may show content as tool output</text>
+						</g>
+						<g style="--c: var(--view)">
+							<rect x="830" y="286" width="360" height="228" rx="14" class="tint" stroke-dasharray="6 4"/>
+							<text x="850" y="316" class="b c" font-size="18">App View</text>
+							<text x="944" y="316" class="muted" font-size="13">gallery iframe</text>
+							<rect x="848" y="334" width="76" height="102" rx="6" fill="#fff" stroke="#e2e8f0"/>
+							<use href="#dress-a" x="851" y="337" width="70" height="96"/>
+							<rect x="932" y="334" width="76" height="102" rx="6" fill="#fff" stroke="#e2e8f0"/>
+							<use href="#dress-b" x="935" y="337" width="70" height="96"/>
+							<text x="1022" y="356" class="mono c" font-size="11.5">structuredContent</text>
+							<text x="1022" y="373" class="muted" font-size="12">→ captions, sizes</text>
+							<text x="1022" y="404" class="mono c" font-size="11.5">_meta.imageData</text>
+							<text x="1022" y="421" class="muted" font-size="12">→ full-size pixels</text>
+							<text x="850" y="470" class="muted" font-size="12.5">Gallery reads both in</text>
+							<text x="850" y="488" class="mono" font-size="12">app.ontoolresult</text>
+						</g>
+
+						<g class="fragment" data-fragment-index="0">
+							<g style="--c: var(--llm)">
+								<path d="M474 108 C 650 108, 650 76, 820 76" class="route" pathLength="1"/>
+								<path d="M474 108 C 650 108, 650 76, 820 76" class="route-flow"/>
+								<path d="M818 69 L830 76 L818 83 Z" class="head"/>
+								<text x="650" y="66" class="mid sb halo c" font-size="13">text → model context</text>
+							</g>
+							<g style="--c: var(--host)">
+								<path d="M474 118 C 650 118, 650 208, 820 208" class="route" pathLength="1"/>
+								<path d="M474 118 C 650 118, 650 208, 820 208" class="route-flow"/>
+								<path d="M818 201 L830 208 L818 215 Z" class="head"/>
+								<text x="694" y="160" class="sb halo c" font-size="13">may display</text>
+							</g>
+						</g>
+
+						<g class="fragment" data-fragment-index="1" style="--c: var(--view)">
+							<path d="M474 140 C 570 140, 560 400, 650 400" class="route" pathLength="1"/>
+							<path d="M474 267 C 570 267, 570 400, 650 400" class="route" pathLength="1"/>
+							<path d="M474 432 C 570 432, 570 400, 650 400" class="route" pathLength="1"/>
+							<path d="M650 400 L 820 400" class="route thick" pathLength="1"/>
+							<path d="M650 400 L 820 400" class="route-flow"/>
+							<path d="M816 391 L830 400 L816 409 Z" class="head"/>
+							<text x="724" y="383" class="mid mono halo c" font-size="11.5">ui/notifications/tool-result</text>
+							<text x="735" y="422" class="mid muted halo" font-size="12.5">the whole result</text>
+						</g>
+
+						<g class="fragment" data-fragment-index="2" style="--c: var(--bad)">
+							<rect x="290" y="199" width="172" height="24" rx="12" class="tint"/>
+							<text x="376" y="216" class="mid sb c" font-size="12.5">✗ not model context</text>
+							<rect x="290" y="373" width="172" height="24" rx="12" class="tint"/>
+							<text x="376" y="390" class="mid sb c" font-size="12.5">✗ not for the model</text>
+							<text x="850" y="96" class="sb" font-size="13" style="fill: var(--llm)">Only content goes here.</text>
+							<text x="850" y="116" class="muted" font-size="12">MCP Apps best practice (non-normative)</text>
+						</g>
+					</svg>
+					<aside class="notes">
+						MCP Apps spec, "Data Passing" best practices (non-normative): content = text for model context and text-only hosts; structuredContent = data optimized for UI rendering, not added to model context; _meta = additional metadata, not intended for model context.
+						ui/notifications/tool-result delivers the whole CallToolResult to the View.
+						The gallery puts big base64 originals in _meta. generate_image puts its PNG in structuredContent.imageData (later slides). Both stay out of model context.
+					</aside>
+				</section>
+
+				<!-- 6. App calls a tool -->
+				<section class="diagram" id="collage">
+					<h2>The App calls a tool: “Make a collage”</h2>
+					<p class="lede">The View calls <code class="inline">generate_image</code> through the host. The model isn't in this loop.</p>
+					<div class="seq-layout">
+						<div class="seq-col"><div data-seq="collage"></div><div class="legend" data-legend="req,res,self"></div></div>
+						<div class="panel" data-panel="collage">
+							<div class="card base" style="--c: var(--view)">
+								<div class="cap">In the gallery</div>
+								<div class="thumbs"><svg viewBox="0 0 60 80"><use href="#dress-a"/></svg><svg viewBox="0 0 60 80"><use href="#dress-b"/></svg></div>
+								<p class="prose">You select 2 photos and click <b>Make a collage</b> (enabled for 2–5).</p>
+							</div>
+						</div>
+					</div>
+					<aside class="notes">
+						MCP Apps spec, "Interactive phase": the View sends tools/call to the host over postMessage; the host forwards it to the server on the existing MCP session and returns the standard tools/call response to the View.
+						Requires hostCapabilities.serverTools. The host MUST reject App calls to tools whose _meta.ui.visibility doesn't include "app"; the default visibility is ["model", "app"].
+						Because the session's client declared the Apps extension, generate_image returns the PNG in structuredContent.imageData. The result goes back to the View only; nothing reaches the model unless the View shares it (for example with ui/update-model-context).
+					</aside>
+				</section>
+
+				<!-- 7. App talks to the model -->
+				<section class="diagram" id="model-context">
+					<h2>The App talks to the model</h2>
+					<p class="lede">Two ways the gallery puts your selection into the conversation.</p>
+					<div class="seq-layout">
+						<div class="seq-col"><div data-seq="talk"></div><div class="legend" data-legend="act,req,res,self"></div></div>
+						<div class="panel" data-panel="talk">
+							<div class="card base" style="--c: var(--view)">
+								<div class="cap">Two gallery buttons</div>
+								<p class="prose"><b>Use in next message</b>: quietly attach the selection to your next turn.</p>
+								<p class="prose"><b>Ask in chat…</b>: send a question, with the selection, as a new user message.</p>
+							</div>
+						</div>
+					</div>
+					<aside class="notes">
+						ui/update-model-context: the host stores the context for future turns; each call overwrites the previous one. Gated by hostCapabilities.updateModelContext.
+						ui/message: sends a message with role "user" to the conversation; the host responds and then processes it (it may ask for consent). Gated by hostCapabilities.message.
+						Hosts decide exactly how stored context is presented to the model.
+					</aside>
+				</section>
+
+				<!-- 8. Double render -->
+				<section class="diagram" id="double-render">
+					<h2>Problem: the double render</h2>
+					<p class="lede"><code class="inline">generate_image</code> had a View <em>and</em> returned the PNG as image content, so some hosts showed it twice.</p>
+					<svg class="fig" width="1200" height="470" viewBox="0 0 1200 470" role="img" aria-label="Before: the host renders the image content and the View renders it again. After: the PNG is in structuredContent so only the View renders it.">
+						<g id="win-before">
+							<text x="20" y="22" class="b" font-size="18">Before: PNG in <tspan class="mono">content</tspan></text>
+							<g style="--c: var(--bad)"><rect x="436" y="4" width="144" height="26" rx="13" class="tint"/><text x="508" y="22" class="mid b c" font-size="13">shown twice</text></g>
+							<rect x="20" y="38" width="560" height="420" rx="14" fill="#fff" stroke="#cbd5e1" stroke-width="1.4"/>
+							<path d="M20 68 L20 52 Q20 38 34 38 L566 38 Q580 38 580 52 L580 68 Z" fill="#eef2f7"/>
+							<circle cx="40" cy="53" r="5" fill="#f87171"/><circle cx="56" cy="53" r="5" fill="#fbbf24"/><circle cx="72" cy="53" r="5" fill="#34d399"/>
+							<text x="300" y="58" class="mid muted" font-size="12">Chat</text>
+							<rect x="236" y="80" width="324" height="30" rx="15" fill="#e2e8f0"/>
+							<text x="252" y="100" font-size="13">Make an image of my two summer dresses</text>
+							<rect x="40" y="122" width="520" height="28" rx="8" fill="#f1f5f9" stroke="#e2e8f0"/>
+							<text x="52" y="141" class="mono" font-size="12.5">▾ generate_image</text>
+							<text x="548" y="141" class="end muted" font-size="12">tool output</text>
+							<use href="#collage" x="60" y="160" width="140" height="103"/>
+							<rect x="56" y="156" width="148" height="111" rx="10" fill="none" stroke="var(--bad)" stroke-width="2" stroke-dasharray="5 4"/>
+							<text x="220" y="204" font-size="13">host renders the</text>
+							<text x="220" y="221" font-size="13">image content block</text>
+							<g style="--c: var(--view)">
+								<rect x="40" y="282" width="520" height="160" rx="10" class="tint" stroke-dasharray="6 4"/>
+								<text x="52" y="301" class="mono c" font-size="11.5">ui://image-search/generated-image.html</text>
+							</g>
+							<use href="#collage" x="60" y="316" width="140" height="103"/>
+							<rect x="56" y="312" width="148" height="111" rx="10" fill="none" stroke="var(--bad)" stroke-width="2" stroke-dasharray="5 4"/>
+							<text x="220" y="360" font-size="13">View renders the same</text>
+							<text x="220" y="377" font-size="13">PNG from content</text>
+						</g>
+
+						<g id="win-after" class="fragment" data-fragment-index="0">
+							<text x="620" y="22" class="b" font-size="18">After: PNG in <tspan class="mono">structuredContent</tspan></text>
+							<g style="--c: var(--good)"><rect x="1036" y="4" width="144" height="26" rx="13" class="tint"/><text x="1108" y="22" class="mid b c" font-size="13">shown once</text></g>
+							<rect x="620" y="38" width="560" height="420" rx="14" fill="#fff" stroke="#cbd5e1" stroke-width="1.4"/>
+							<path d="M620 68 L620 52 Q620 38 634 38 L1166 38 Q1180 38 1180 52 L1180 68 Z" fill="#eef2f7"/>
+							<circle cx="640" cy="53" r="5" fill="#f87171"/><circle cx="656" cy="53" r="5" fill="#fbbf24"/><circle cx="672" cy="53" r="5" fill="#34d399"/>
+							<text x="900" y="58" class="mid muted" font-size="12">Chat</text>
+							<rect x="836" y="80" width="324" height="30" rx="15" fill="#e2e8f0"/>
+							<text x="852" y="100" font-size="13">Make an image of my two summer dresses</text>
+							<rect x="640" y="122" width="520" height="28" rx="8" fill="#f1f5f9" stroke="#e2e8f0"/>
+							<text x="652" y="141" class="mono" font-size="12.5">▸ generate_image</text>
+							<text x="1148" y="141" class="end muted" font-size="12">“Image generated successfully.”</text>
+							<g style="--c: var(--view)">
+								<rect x="640" y="166" width="520" height="160" rx="10" class="tint" stroke-dasharray="6 4"/>
+								<text x="652" y="185" class="mono c" font-size="11.5">ui://image-search/generated-image.html</text>
+							</g>
+							<use href="#collage" x="660" y="200" width="140" height="103"/>
+							<rect x="656" y="196" width="148" height="111" rx="10" fill="none" stroke="var(--good)" stroke-width="2"/>
+							<text x="820" y="244" font-size="13">View reads the PNG from</text>
+							<text x="820" y="262" class="mono" font-size="12.5">structuredContent.imageData</text>
+							<rect x="640" y="344" width="300" height="32" rx="12" fill="#f1f5f9"/>
+							<text x="654" y="365" font-size="13">Here's the image of your two dresses.</text>
+						</g>
+					</svg>
+					<p class="foot">Hosts differ: some show tool output inline, others fold it into the model's “thinking” section, so the duplicate appeared in some clients and not in others.</p>
+					<aside class="notes">
+						Before: content = [ImageContent PNG] plus a View via _meta.ui.resourceUri. Hosts that render image content in the tool output showed the PNG, and the View rendered it again.
+						After: on Apps clients, content is just text ("Image generated successfully.") and the PNG goes in structuredContent.imageData, which the View reads and the model doesn't get (per the Apps best practice).
+					</aside>
+				</section>
+
+				<!-- 9. Capability branch -->
+				<section class="diagram" id="branch">
+					<h2><code class="inline">generate_image</code>: one tool, two result shapes</h2>
+					<p class="lede">The server checks the capabilities the client declared in <code class="inline">initialize</code>.</p>
+					<svg class="fig" width="1200" height="520" viewBox="0 0 1200 520" role="img" aria-label="If the client supports the MCP Apps extension, the PNG goes in structuredContent for the View; otherwise it is returned as image content.">
+						<g style="--c: var(--host)">
+							<rect x="430" y="2" width="340" height="44" rx="22" class="tint-strong"/>
+							<text x="600" y="30" class="mid mono b" font-size="15">tools/call  generate_image</text>
+							<text x="600" y="64" class="mid muted" font-size="12.5">from the model, or from an App View</text>
+						</g>
+						<g style="--c: #94a3b8"><path d="M600 72 L600 96" class="conn"/></g>
+						<g style="--c: var(--azure)">
+							<rect x="450" y="98" width="300" height="38" rx="10" class="tint"/>
+							<text x="600" y="123" class="mid b" font-size="14">MAI-Image-2.7 returns a PNG</text>
+						</g>
+						<g style="--c: #94a3b8"><path d="M600 136 L600 160" class="conn"/></g>
+						<g style="--c: var(--server)">
+							<polygon points="380,194 412,162 788,162 820,194 788,226 412,226" class="tint-strong" stroke-width="2"/>
+							<text x="600" y="190" class="mid mono b" font-size="14">ctx.client_supports_extension(</text>
+							<text x="600" y="210" class="mid mono b" font-size="14">"io.modelcontextprotocol/ui")</text>
+							<text x="600" y="248" class="mid muted" font-size="12.5">Did this session's client declare MCP Apps support?</text>
+						</g>
+
+						<g class="fragment" data-fragment-index="0">
+							<g style="--c: var(--good)">
+								<path d="M380 194 C 300 194, 300 230, 300 278" class="route" pathLength="1"/>
+								<path d="M294 270 L300 282 L306 270 Z" class="head"/>
+								<rect x="276" y="222" width="48" height="22" rx="11" class="tint-strong"/>
+								<text x="300" y="238" class="mid b c" font-size="12.5">yes</text>
+							</g>
+							<g style="--c: var(--server)">
+								<rect x="30" y="286" width="540" height="130" rx="12" class="tint"/>
+								<text x="48" y="308" class="b c" font-size="14">Apps client</text>
+								<text x="48" y="332" class="mono" font-size="12.5">content: [{"type": "text",</text>
+								<text x="48" y="350" class="mono" font-size="12.5">           "text": "Image generated successfully."}]</text>
+								<text x="48" y="372" class="mono" font-size="12.5">structuredContent: {"prompt": …, "reference_images": …,</text>
+								<text x="48" y="390" class="mono" font-size="12.5">  "output_size": …, "inline_size": …, "usage": …,</text>
+								<text x="48" y="408" class="mono" font-size="12.5">  <tspan style="fill: var(--view); font-weight: 700">"imageData": ["iVBORw0KGgo…"]</tspan>}</text>
+							</g>
+							<g style="--c: #94a3b8"><path d="M161 416 L161 432" class="conn"/><path d="M439 416 L439 432" class="conn"/></g>
+							<g style="--c: var(--llm)">
+								<rect x="30" y="432" width="262" height="78" rx="12" class="tint"/>
+								<text x="46" y="456" class="b c" font-size="14">Model context</text>
+								<text x="46" y="476" font-size="12.5">gets the text only</text>
+								<text x="46" y="495" class="muted" font-size="11.5">structuredContent isn't model context</text>
+							</g>
+							<g style="--c: var(--view)">
+								<rect x="308" y="432" width="262" height="78" rx="12" class="tint"/>
+								<text x="324" y="456" class="b c" font-size="14">App View renders the PNG</text>
+								<text x="324" y="476" font-size="12.5">generated-image.html, or the</text>
+								<text x="324" y="495" font-size="12.5">gallery's collage (callServerTool)</text>
+							</g>
+						</g>
+
+						<g class="fragment" data-fragment-index="1">
+							<g style="--c: var(--muted)">
+								<path d="M820 194 C 900 194, 900 230, 900 278" class="route" pathLength="1"/>
+								<path d="M894 270 L900 282 L906 270 Z" class="head"/>
+								<rect x="876" y="222" width="48" height="22" rx="11" class="tint-strong"/>
+								<text x="900" y="238" class="mid b c" font-size="12.5">no</text>
+							</g>
+							<g style="--c: var(--server)">
+								<rect x="630" y="286" width="540" height="130" rx="12" class="tint"/>
+								<text x="648" y="308" class="b c" font-size="14">Client without Apps</text>
+								<text x="648" y="332" class="mono" font-size="12.5"><tspan style="fill: var(--view); font-weight: 700">content: [{"type": "image", "mimeType": "image/png",</tspan></text>
+								<text x="648" y="350" class="mono" font-size="12.5"><tspan style="fill: var(--view); font-weight: 700">           "data": "iVBORw0KGgo…"}]</tspan></text>
+								<text x="648" y="372" class="mono" font-size="12.5">structuredContent: {"prompt": …, "reference_images": …,</text>
+								<text x="648" y="390" class="mono" font-size="12.5">  "output_size": …, "inline_size": …, "usage": …}</text>
+							</g>
+							<g style="--c: #94a3b8"><path d="M761 416 L761 432" class="conn"/><path d="M1039 416 L1039 432" class="conn"/></g>
+							<g style="--c: var(--llm)">
+								<rect x="630" y="432" width="262" height="78" rx="12" class="tint"/>
+								<text x="646" y="456" class="b c" font-size="14">Model sees the image</text>
+								<text x="646" y="476" font-size="12.5">image content is model input</text>
+								<text x="646" y="495" class="muted" font-size="11.5">so it can describe or iterate on it</text>
+							</g>
+							<g style="--c: var(--host)">
+								<rect x="908" y="432" width="262" height="78" rx="12" class="tint"/>
+								<text x="924" y="456" class="b c" font-size="14">Chat shows it inline</text>
+								<text x="924" y="476" font-size="12.5">host renders image content</text>
+								<text x="924" y="495" class="muted" font-size="11.5">no View, so nothing renders twice</text>
+							</g>
+						</g>
+					</svg>
+					<aside class="notes">
+						The check is per session, not per caller: on an Apps host, both model-initiated and App-initiated calls (the collage button) get the structuredContent shape.
+						MCP Apps spec, "Client&lt;&gt;Server Capability Negotiation": servers SHOULD check client capabilities and provide a text-only fallback for hosts without Apps support. FastMCP exposes it as ctx.client_supports_extension(UI_EXTENSION_ID).
+						The PNG is downscaled before returning (inline_size); output_size is MAI's original size.
+						Open question for FastMCP: hiding App-only tools from clients without Apps support.
+					</aside>
+				</section>
+
+			</div>
+		</div>
+
+		<script>
+		(() => {
+			const SVGNS = 'http://www.w3.org/2000/svg';
+			const COLORS = {
+				user: '#475569', llm: '#6d28d9', host: '#0b5cad', view: '#b11f4b',
+				server: '#0f766e', azure: '#b45309', muted: '#64748b',
+			};
+			const SANS = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+			const MONO = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
+			const ctx2d = document.createElement('canvas').getContext('2d');
+			const measure = (s, font) => { ctx2d.font = font; return ctx2d.measureText(s).width; };
+			const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+			function el(tag, attrs = {}, parent) {
+				const node = document.createElementNS(SVGNS, tag);
+				for (const [k, v] of Object.entries(attrs)) {
+					if (v !== undefined && v !== null) node.setAttribute(k, v);
+				}
+				if (parent) parent.appendChild(node);
+				return node;
+			}
+			function txt(parent, x, y, s, cls, attrs = {}) {
+				const t = el('text', { x, y, class: cls, ...attrs }, parent);
+				t.textContent = s;
+				return t;
+			}
+			function dedent(s) {
+				const lines = s.replace(/^\n+/, '').replace(/\s+$/, '').split('\n');
+				const indent = Math.min(...lines.filter(l => l.trim()).map(l => l.match(/^[ \t]*/)[0].length));
+				return lines.map(l => l.slice(indent)).join('\n');
+			}
+
+			// Arrowhead markers shared by every diagram
+			const defs = document.getElementById('global-defs');
+			for (const [key, color] of Object.entries(COLORS)) {
+				const common = { viewBox: '0 0 12 12', refX: 11, refY: 6, markerWidth: 12, markerHeight: 12, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' };
+				const filled = el('marker', { id: `ah-${key}`, ...common }, defs);
+				el('path', { d: 'M0,1 L12,6 L0,11 Z', fill: color }, filled);
+				const open = el('marker', { id: `ao-${key}`, ...common }, defs);
+				el('path', { d: 'M1.5,1.5 L11,6 L1.5,10.5', fill: 'none', stroke: color, 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, open);
+			}
+
+			const LEGEND = {
+				req: ['request', '<line x1="2" y1="7" x2="40" y2="7" stroke="#64748b" stroke-width="2" marker-end="url(#ah-muted)"/>'],
+				res: ['response', '<line x1="2" y1="7" x2="40" y2="7" stroke="#64748b" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#ah-muted)"/>'],
+				note: ['notification', '<line x1="2" y1="7" x2="40" y2="7" stroke="#64748b" stroke-width="2.4" stroke-dasharray="1.5 5" stroke-linecap="round" marker-end="url(#ao-muted)"/>'],
+				act: ['user action', '<line x1="2" y1="7" x2="40" y2="7" stroke="#475569" stroke-width="1.6" marker-end="url(#ah-user)"/>'],
+				self: ['local step', '<rect x="4" y="1" width="34" height="12" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="1.2"/>'],
+			};
+			document.querySelectorAll('[data-legend]').forEach(node => {
+				node.innerHTML = node.dataset.legend.split(',').map(k =>
+					`<span><svg width="44" height="14" aria-hidden="true">${LEGEND[k][1]}</svg>${LEGEND[k][0]}</span>`).join('');
+			});
+
+			function buildSequence(host, spec) {
+				const W = spec.width;
+				const rowH = spec.rowH || 44;
+				const divH = spec.divH || 30;
+				const headH = 52;
+				const top = headH + 12;
+				const leftPad = 32;
+				const rightPad = spec.rightPad || 6;
+				const n = spec.actors.length;
+				const boxW = spec.boxW || Math.min(132, (W - leftPad - rightPad) / n - 14);
+				const xs = {};
+				const colorKey = {};
+				spec.actors.forEach((a, i) => {
+					xs[a.key] = leftPad + boxW / 2 + i * ((W - leftPad - rightPad - boxW) / (n - 1));
+					colorKey[a.key] = a.color || a.key;
+				});
+				let y = top;
+				const rows = spec.steps.map(s => { const r = { y, h: s.divider ? divH : rowH }; y += r.h; return r; });
+				const H = y + 8;
+				const svg = el('svg', { class: 'seq', width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': spec.aria });
+
+				spec.actors.forEach(a => {
+					const g = el('g', { class: 'actor' + (a.dim ? ' dim' : ''), style: `--c:${COLORS[colorKey[a.key]]}` }, svg);
+					el('line', { class: 'lifeline', x1: xs[a.key], x2: xs[a.key], y1: headH, y2: H - 2 }, g);
+					el('rect', { x: xs[a.key] - boxW / 2, y: 2, width: boxW, height: headH - 4, rx: 10 }, g);
+					txt(g, xs[a.key], a.sub ? 24 : 32, a.label, 'name');
+					if (a.sub) txt(g, xs[a.key], 41, a.sub, 'asub');
+				});
+
+				let frag = 0;
+				let stepNo = 0;
+				const stepRow = {};
+				const stepFrag = {};
+				spec.steps.forEach((s, i) => {
+					const { y: ry, h } = rows[i];
+					if (s.divider) {
+						const g = el('g', { class: 'fragment divider', 'data-fragment-index': frag }, svg);
+						const cy = ry + h / 2 + 1;
+						const tw = measure(s.divider, `700 13.5px ${SANS}`) + 24;
+						el('line', { x1: leftPad - 10, x2: W - 2, y1: cy, y2: cy }, g);
+						el('rect', { x: W / 2 - tw / 2, y: cy - 11, width: tw, height: 22, rx: 11 }, g);
+						txt(g, W / 2, cy + 4.5, s.divider, 'dtext');
+						return;
+					}
+					stepNo += 1;
+					s.no = stepNo;
+					s.frag = frag;
+					stepRow[stepNo] = i;
+					stepFrag[stepNo] = frag;
+					const color = COLORS[colorKey[s.from]];
+					const kind = s.kind || 'req';
+					const g = el('g', { class: `fragment step ${kind}`, 'data-fragment-index': frag, style: `--c:${color}` }, svg);
+					frag += 1;
+					el('rect', { class: 'rowhl', x: 2, y: ry + 1, width: W - 4, height: h - 2, rx: 7 }, g);
+					const ly = ry + Math.round(h * 0.53);
+					el('circle', { class: 'numc', cx: 14, cy: ly, r: 10 }, g);
+					txt(g, 14, ly + 4, String(stepNo), 'numt');
+
+					if (kind === 'self') {
+						const x = xs[s.from];
+						const bw = measure(s.label, `600 13.5px ${SANS}`) + 22;
+						const bx = clamp(x - bw / 2, leftPad, W - rightPad - bw);
+						const sg = el('g', { class: 'selfg' }, g);
+						el('rect', { class: 'selfbox', x: bx, y: ly - 13, width: bw, height: 26, rx: 8 }, sg);
+						txt(sg, bx + bw / 2, ly + 4.5, s.label, 'selflbl');
+						if (s.sub) {
+							const sw = measure(s.sub, `12.5px ${SANS}`);
+							const right = bx + bw + 8;
+							if (right + sw <= W - rightPad) {
+								txt(g, right, ly + 4.5, s.sub, 'sub side');
+							} else {
+								txt(g, bx - 8, ly + 4.5, s.sub, 'sub side left');
+							}
+						}
+						return;
+					}
+
+					const x1 = xs[s.from];
+					const x2 = xs[s.to];
+					const dir = Math.sign(x2 - x1);
+					const ax1 = x1 + dir * 3;
+					const ax2 = x2 - dir * 3;
+					const ag = el('g', { class: 'arrow' + (dir < 0 ? ' rtl' : '') }, g);
+					const markerKey = kind === 'act' ? 'user' : colorKey[s.from];
+					el('line', { x1: ax1, x2: ax2, y1: ly, y2: ly, 'marker-end': `url(#${kind === 'note' ? 'ao' : 'ah'}-${markerKey})` }, ag);
+					el('circle', { class: 'packet', cx: ax1, cy: ly, r: 5, style: `--dx:${ax2 - ax1}px` }, g);
+					const mid = (x1 + x2) / 2;
+					const lblFont = s.prose ? `600 15px ${SANS}` : `600 14.5px ${MONO}`;
+					const lw = measure(s.label, lblFont);
+					txt(g, clamp(mid, leftPad + lw / 2 - 4, W - lw / 2 - 2), ly - 7, s.label, 'lbl' + (s.prose ? ' prose' : ''));
+					if (s.sub) {
+						const sw = measure(s.sub, `12.5px ${SANS}`);
+						const subY = ly + Math.min(17, ry + h - ly - 4);
+						txt(g, clamp(mid, leftPad + sw / 2 - 4, W - sw / 2 - 2), subY, s.sub, 'sub');
+					}
+				});
+
+				(spec.groups || []).forEach(gr => {
+					const r1 = rows[stepRow[gr.from]];
+					const r2 = rows[stepRow[gr.to]];
+					const g = el('g', { class: 'fragment group', 'data-fragment-index': stepFrag[gr.from] }, svg);
+					const x = W - 12;
+					const y1 = r1.y + 4;
+					const y2 = r2.y + r2.h - 4;
+					el('path', { d: `M${x - 8} ${y1} H${x} V${y2} H${x - 8}` }, g);
+					const t = txt(g, x + 10, (y1 + y2) / 2, gr.label, '', { transform: `rotate(90 ${x + 10} ${(y1 + y2) / 2})` });
+					t.setAttribute('dominant-baseline', 'middle');
+				});
+
+				host.appendChild(svg);
+
+				const panel = document.querySelector(`[data-panel="${spec.id}"]`);
+				spec.steps.filter(s => s.payload).forEach(s => {
+					const p = s.payload;
+					const card = document.createElement('div');
+					card.className = 'card fragment';
+					card.dataset.fragmentIndex = s.frag;
+					card.style.setProperty('--c', COLORS[colorKey[s.from]]);
+					const cap = document.createElement('div');
+					cap.className = 'cap';
+					const no = document.createElement('span');
+					no.className = 'no';
+					no.textContent = s.no;
+					const title = document.createElement('span');
+					title.textContent = p.title || s.label;
+					const dir = document.createElement('span');
+					dir.className = 'dir';
+					const name = key => spec.actors.find(a => a.key === key).label;
+					dir.textContent = s.to ? `${name(s.from)} → ${name(s.to)}` : name(s.from);
+					cap.append(no, title, dir);
+					card.appendChild(cap);
+					if (p.html) {
+						const div = document.createElement('div');
+						div.innerHTML = p.html;
+						card.appendChild(div);
+					}
+					if (p.code) {
+						const pre = document.createElement('pre');
+						const code = document.createElement('code');
+						code.className = `language-${p.lang || 'json'}`;
+						code.textContent = dedent(p.code);
+						pre.appendChild(code);
+						card.appendChild(pre);
+					}
+					if (p.note) {
+						const note = document.createElement('p');
+						note.className = 'note';
+						note.innerHTML = p.note;
+						card.appendChild(note);
+					}
+					panel.appendChild(card);
+				});
+			}
+
+			const SEQUENCES = [
+				{
+					id: 'handshake', width: 600, rowH: 54,
+					aria: 'Handshake sequence between host and server: initialize, initialized notification, tools/list, resources/read.',
+					actors: [
+						{ key: 'host', label: 'Host', sub: 'MCP client' },
+						{ key: 'server', label: 'Server', sub: 'FastMCP' },
+					],
+					steps: [
+						{
+							from: 'host', to: 'server', label: 'initialize', sub: 'declares MCP Apps support in capabilities.extensions',
+							payload: { title: 'initialize request', code: `
+								{"jsonrpc": "2.0", "id": 0, "method": "initialize",
+								 "params": {
+								   "protocolVersion": "2025-11-25",
+								   "capabilities": {
+								     "extensions": {
+								       "io.modelcontextprotocol/ui": {
+								         "mimeTypes": ["text/html;profile=mcp-app"]
+								       }
+								     }
+								   },
+								   "clientInfo": {"name": "…", "version": "…"}
+								 }}`,
+								note: '<code>mimeTypes</code> is required. The extension id is the key the server checks later.' },
+						},
+						{
+							from: 'server', kind: 'self', label: 'store client capabilities', sub: 'for this session',
+							payload: { title: 'Later, inside any tool', lang: 'python', code: `
+								from fastmcp.apps.config import UI_EXTENSION_ID
+								# UI_EXTENSION_ID == "io.modelcontextprotocol/ui"
+
+								if ctx.client_supports_extension(UI_EXTENSION_ID):
+								    ...  # this client can render MCP Apps`,
+								note: 'FastMCP keeps the <code>initialize</code> params on the session, so every tool call can check them.' },
+						},
+						{
+							from: 'server', to: 'host', kind: 'res', label: 'InitializeResult', sub: 'server capabilities + instructions',
+							payload: { title: 'InitializeResult', code: `
+								{"protocolVersion": "2025-11-25",
+								 "capabilities": {
+								   "tools": {"listChanged": true},
+								   "resources": {"subscribe": false, "listChanged": true},
+								   "prompts": {"listChanged": true},
+								   "logging": {},
+								   "extensions": {"io.modelcontextprotocol/ui": {}}
+								 },
+								 "serverInfo": {"name": "ImageSearchServer", …},
+								 "instructions": "Tools for the user's own indexed image collection. …"}` },
+						},
+						{ from: 'host', to: 'server', kind: 'note', label: 'notifications/initialized' },
+						{ from: 'host', to: 'server', label: 'tools/list' },
+						{
+							from: 'server', to: 'host', kind: 'res', label: 'tools/list result', sub: '_meta.ui.resourceUri links a tool to its View',
+							payload: { title: 'tools/list result', code: `
+								{"tools": [
+								  {"name": "image_search", "inputSchema": {…}},
+								  {"name": "display_image_files", "inputSchema": {…},
+								   "_meta": {"ui": {
+								     "resourceUri": "ui://image-search/image-viewer.html"}}},
+								  {"name": "generate_image", "inputSchema": {…},
+								   "_meta": {"ui": {
+								     "resourceUri": "ui://image-search/generated-image.html"}}}
+								]}`,
+								note: '<code>image_search</code> has no View: it only returns content.' },
+						},
+						{ from: 'host', to: 'server', label: 'resources/read', sub: 'ui://image-search/image-viewer.html (hosts may prefetch)' },
+						{
+							from: 'server', to: 'host', kind: 'res', label: 'resource contents', sub: 'HTML + allowed origins for the sandbox',
+							payload: { title: 'resources/read result', code: `
+								{"contents": [{
+								  "uri": "ui://image-search/image-viewer.html",
+								  "mimeType": "text/html;profile=mcp-app",
+								  "text": "<!DOCTYPE html>\\n<html lang=\\"en\\">…",
+								  "_meta": {"ui": {"csp": {
+								    "resourceDomains": ["https://unpkg.com"]}}}
+								}]}`,
+								note: 'The View loads the ext-apps SDK from unpkg, so the CSP allows that one origin.' },
+						},
+					],
+				},
+				{
+					id: 'search', width: 780, rowH: 47,
+					aria: 'image_search sequence: model, host, server, Foundry IQ, Blob storage.',
+					actors: [
+						{ key: 'llm', label: 'Model', sub: 'LLM' },
+						{ key: 'host', label: 'Host', sub: 'MCP client' },
+						{ key: 'server', label: 'Server', sub: 'image_search' },
+						{ key: 'search', color: 'azure', label: 'Foundry IQ', sub: 'closet-index' },
+						{ key: 'blob', color: 'azure', label: 'Blob', sub: 'photos' },
+					],
+					steps: [
+						{ from: 'llm', to: 'host', label: 'image_search(…)', sub: 'query: "summer dress", max_results: 2' },
+						{
+							from: 'host', to: 'server', label: 'tools/call', sub: 'JSON-RPC over HTTP',
+							payload: { title: 'tools/call', code: `
+								{"jsonrpc": "2.0", "id": 4,
+								 "method": "tools/call",
+								 "params": {
+								   "name": "image_search",
+								   "arguments": {"query": "summer dress",
+								                 "max_results": 2}}}` },
+						},
+						{
+							from: 'server', to: 'search', label: 'search', sub: 'keywords + vector, top 2',
+							payload: { title: 'Hybrid search', lang: 'python', code: `
+								results = await search_client.search(
+								    search_text=query,  # keywords
+								    top=max_results,
+								    vector_queries=[VectorizableTextQuery(
+								        k_nearest_neighbors=max_results,
+								        fields="embedding",  # image vectors
+								        text=query)],
+								    select=["metadata_storage_path",
+								            "verbalized_image"])`,
+								note: '<code>verbalized_image</code> is a description a chat model wrote for each photo at indexing time.' },
+						},
+						{ from: 'search', kind: 'self', label: 'vectorize query', sub: 'AI Vision' },
+						{
+							from: 'search', to: 'server', kind: 'res', label: 'top 2 docs', sub: 'blob path + AI-written description',
+							payload: { title: 'Search results', code: `
+								[{"metadata_storage_path":
+								    "https://…/IMG_2616.jpg",
+								  "verbalized_image": "A floral-print dress hangs on a clothes hanger. It has shoulder straps, a fitted bodice, …"},
+								 {"metadata_storage_path":
+								    "https://…/IMG_2606.jpg",
+								  "verbalized_image": "A sleeveless, V-neck dress hangs on a hanger. It has buttons down the front, …"}]` },
+						},
+						{ from: 'server', to: 'blob', label: 'download_blob', sub: '× 2' },
+						{ from: 'blob', to: 'server', kind: 'res', label: 'JPEG bytes', sub: 'full-size originals' },
+						{ from: 'server', kind: 'self', label: 'thumbnail ≤ 256 px', sub: 'fewer image tokens' },
+						{
+							from: 'server', to: 'host', kind: 'res', label: 'CallToolResult', sub: '2 image blocks + structuredContent',
+							payload: { title: 'CallToolResult', code: `
+								{"content": [
+								   {"type": "image", "mimeType": "image/jpeg",
+								    "data": "/9j/4AAQSkZJRgABAQAAAQAB…"},
+								   {"type": "image", "mimeType": "image/jpeg",
+								    "data": "/9j/4AAQSkZJRgABAQAAAQAB…"}],
+								 "structuredContent": {
+								   "query": "summer dress",
+								   "results": [
+								     {"filename": "IMG_2616.jpg",
+								      "display_name": "IMG_2616.jpg",
+								      "description": "A floral-print dress …"},
+								     {"filename": "IMG_2606.jpg",
+								      "display_name": "IMG_2606.jpg",
+								      "description": "A sleeveless, V-neck …"}]},
+								 "isError": false}` },
+						},
+						{
+							from: 'host', to: 'llm', kind: 'res', label: 'tool result', sub: 'the model sees both thumbnails',
+							payload: { title: 'In the model\'s context',
+								html: '<div class="thumbs"><svg viewBox="0 0 60 80"><use href="#dress-a"/></svg><svg viewBox="0 0 60 80"><use href="#dress-b"/></svg></div><p class="prose">Image content is model input: the model can <em>see</em> the dresses, not just read about them.</p>',
+								note: 'Spec nuance: a tool that returns <code>structuredContent</code> SHOULD also return it as serialized JSON text. Here the filenames are only in <code>structuredContent</code>.' },
+						},
+					],
+				},
+				{
+					id: 'display', width: 780, rowH: 42, rightPad: 30,
+					aria: 'display_image_files sequence: model, View, host, server, with the View initializing while the tool runs.',
+					actors: [
+						{ key: 'llm', label: 'Model', sub: 'LLM' },
+						{ key: 'view', label: 'View', sub: 'gallery iframe' },
+						{ key: 'host', label: 'Host', sub: 'MCP client' },
+						{ key: 'server', label: 'Server' },
+					],
+					groups: [{ from: 2, to: 8, label: 'IN PARALLEL' }],
+					steps: [
+						{ from: 'llm', to: 'host', label: 'display_image_files(…)', sub: 'filenames + descriptions from image_search' },
+						{
+							from: 'host', to: 'server', label: 'tools/call',
+							payload: { title: 'tools/call', code: `
+								{"jsonrpc": "2.0", "id": 5,
+								 "method": "tools/call",
+								 "params": {
+								   "name": "display_image_files",
+								   "arguments": {
+								     "filenames": ["IMG_2616.jpg",
+								                   "IMG_2606.jpg"],
+								     "descriptions": [
+								       "A floral-print dress …",
+								       "A sleeveless, V-neck dress …"]}}}` },
+						},
+						{ from: 'view', kind: 'self', label: 'load ui://…/image-viewer.html', sub: 'sandboxed iframe' },
+						{
+							from: 'view', to: 'host', label: 'ui/initialize',
+							payload: { title: 'ui/initialize', code: `
+								{"jsonrpc": "2.0", "id": 1,
+								 "method": "ui/initialize",
+								 "params": {
+								   "appInfo": {"name": "Image Gallery",
+								               "version": "1.0.0"},
+								   "appCapabilities": {},
+								   "protocolVersion": "2025-11-21"}}`,
+								note: 'Sent by <code>app.connect()</code> in the ext-apps SDK 0.4.0. The draft spec\'s latest version is <code>2026-01-26</code>.' },
+						},
+						{
+							from: 'host', to: 'view', kind: 'res', label: 'McpUiInitializeResult', sub: 'hostCapabilities + hostContext',
+							payload: { title: 'McpUiInitializeResult', code: `
+								{"protocolVersion": "2025-11-21",
+								 "hostInfo": {"name": "…", "version": "…"},
+								 "hostCapabilities": {
+								   "serverTools": {},
+								   "updateModelContext": {"text": {}},
+								   "message": {"text": {}},
+								   …},
+								 "hostContext": {"theme": "dark", …}}`,
+								note: 'The gallery shows <b>Use</b>, <b>Ask</b>, and <b>Collage</b> only if the host offers <code>updateModelContext</code>, <code>message</code>, and <code>serverTools</code>.' },
+						},
+						{ from: 'view', to: 'host', kind: 'note', label: 'ui/notifications/initialized' },
+						{
+							from: 'host', to: 'view', kind: 'note', label: 'ui/notifications/tool-input', sub: 'gallery shows “Loading 2 images…”',
+							payload: { title: 'tool-input', code: `
+								{"jsonrpc": "2.0",
+								 "method": "ui/notifications/tool-input",
+								 "params": {"arguments": {
+								   "filenames": ["IMG_2616.jpg",
+								                 "IMG_2606.jpg"],
+								   "descriptions": […]}}}` },
+						},
+						{ from: 'server', kind: 'self', label: 'download originals', sub: 'from Blob Storage' },
+						{
+							from: 'server', to: 'host', kind: 'res', label: 'CallToolResult', sub: 'text + structuredContent + _meta',
+							payload: { title: 'CallToolResult', code: `
+								{"content": [{"type": "text",
+								   "text": "Retrieved 2 images: IMG_2616.jpg (A floral-print dress …); IMG_2606.jpg (A sleeveless, V-neck dress …)."}],
+								 "structuredContent": {"images": [
+								   {"filename": "IMG_2616.jpg",
+								    "description": "A floral-print dress …",
+								    "mimeType": "image/jpeg",
+								    "width": 1603, "height": 3430,
+								    "format": "JPEG", "sizeBytes": 1346952},
+								   …]},
+								 "_meta": {"imageData": [
+								   "/9j/4AAQSkZJRgABAQAAAQAB…",
+								   "/9j/4AAQSkZJRgABAQAAAQAB…"]}}` },
+						},
+						{
+							from: 'host', to: 'view', kind: 'note', label: 'ui/notifications/tool-result', sub: 'the whole CallToolResult',
+							payload: { title: 'Gallery handles the result', lang: 'javascript', code: `
+								// simplified from image-viewer.html
+								app.ontoolresult = (result) => {
+								  // filenames, descriptions, sizes
+								  const meta = result.structuredContent.images;
+								  // base64 full-size originals
+								  const pixels = result._meta.imageData;
+								  renderGallery(meta, pixels);
+								};` },
+						},
+						{ from: 'host', to: 'llm', kind: 'res', label: 'tool result', sub: 'content text → model context' },
+					],
+				},
+				{
+					id: 'collage', width: 780, rowH: 44,
+					aria: 'Collage sequence: the View calls generate_image through the host, the server calls MAI-Image-2.7, and the result returns to the View.',
+					actors: [
+						{ key: 'llm', label: 'Model', sub: 'not in this loop', dim: true },
+						{ key: 'view', label: 'View', sub: 'gallery' },
+						{ key: 'host', label: 'Host', sub: 'App bridge' },
+						{ key: 'server', label: 'Server', sub: 'generate_image' },
+						{ key: 'mai', color: 'azure', label: 'MAI-Image-2.7', sub: 'Foundry' },
+					],
+					steps: [
+						{ from: 'view', kind: 'self', label: 'click “Make a collage”', sub: '2 photos' },
+						{
+							from: 'view', to: 'host', label: 'tools/call', sub: 'app.callServerTool() · postMessage',
+							payload: { title: 'callServerTool', lang: 'javascript', code: `
+								const result = await app.callServerTool({
+								  name: "generate_image",
+								  arguments: {
+								    prompt: "Create an aesthetic collage that combines all selected images into a single composition. …",
+								    reference_images: ["IMG_2616.jpg",
+								                       "IMG_2606.jpg"],
+								  },
+								});`,
+								note: 'The SDK sends this to the host as a JSON-RPC <code>tools/call</code> request over <code>postMessage</code>.' },
+						},
+						{ from: 'host', kind: 'self', label: 'visibility includes "app"?', sub: 'yes (default)' },
+						{
+							from: 'host', to: 'server', label: 'tools/call', sub: 'same MCP session',
+							payload: { title: 'tools/call', code: `
+								{"jsonrpc": "2.0", "id": 12,
+								 "method": "tools/call",
+								 "params": {
+								   "name": "generate_image",
+								   "arguments": {
+								     "prompt": "Create an aesthetic collage …",
+								     "reference_images": ["IMG_2616.jpg",
+								                          "IMG_2606.jpg"]}}}` },
+						},
+						{ from: 'server', kind: 'self', label: 'fetch + shrink references', sub: 'Blob → JPEG' },
+						{
+							from: 'server', to: 'mai', label: 'POST …/images/edits', sub: 'multipart · Entra ID token',
+							payload: { title: 'MAI edits request', lang: 'http', code: `
+								POST {endpoint}/mai/v1/images/edits
+								Authorization: Bearer <Entra ID token>
+								Content-Type: multipart/form-data
+
+								model=<deployment>
+								prompt=Create an aesthetic collage …
+								image=IMG_2616.jpg (downscaled JPEG)
+								image=IMG_2606.jpg (downscaled JPEG)`,
+								note: 'Without references, the server calls <code>/images/generations</code> with JSON instead.' },
+						},
+						{ from: 'mai', to: 'server', kind: 'res', label: 'b64_json', sub: 'PNG' },
+						{ from: 'server', kind: 'self', label: 'Apps client? yes', sub: 'PNG → structuredContent' },
+						{
+							from: 'server', to: 'host', kind: 'res', label: 'CallToolResult',
+							payload: { title: 'CallToolResult', code: `
+								{"content": [{"type": "text",
+								   "text": "Image generated successfully."}],
+								 "structuredContent": {
+								   "prompt": "Create an aesthetic collage …",
+								   "reference_images": ["IMG_2616.jpg",
+								                        "IMG_2606.jpg"],
+								   "output_size": {…}, "inline_size": {…},
+								   "usage": {…},
+								   "imageData": ["iVBORw0KGgo…"]}}` },
+						},
+						{ from: 'host', to: 'view', kind: 'res', label: 'tools/call response', sub: 'resolves callServerTool()' },
+						{
+							from: 'view', kind: 'self', label: 'show the collage', sub: 'structuredContent.imageData[0]',
+							payload: { title: 'Render it', lang: 'javascript',
+								html: '<svg viewBox="0 0 150 110" style="width:100%;max-width:300px;display:block;margin:2px 0 10px;border-radius:8px"><use href="#collage"/></svg>',
+								code: `
+								// simplified from image-viewer.html
+								const data = result.structuredContent.imageData;
+								img.src = "data:image/png;base64," + data[0];`,
+								note: 'The result goes back to the View only. The model never sees it unless the View shares it.' },
+						},
+					],
+				},
+				{
+					id: 'talk', width: 780, rowH: 39, divH: 30,
+					aria: 'Two sequences: ui/update-model-context stores context for the next turn; ui/message sends a new user message.',
+					actors: [
+						{ key: 'you', color: 'user', label: 'You' },
+						{ key: 'view', label: 'View', sub: 'gallery' },
+						{ key: 'host', label: 'Host', sub: 'chat' },
+						{ key: 'llm', label: 'Model', sub: 'LLM' },
+					],
+					steps: [
+						{ divider: 'Use in next message  →  ui/update-model-context' },
+						{ from: 'you', to: 'view', kind: 'act', label: 'click', prose: true, sub: '2 photos selected' },
+						{
+							from: 'view', to: 'host', label: 'ui/update-model-context',
+							payload: { title: 'ui/update-model-context', code: `
+								{"jsonrpc": "2.0", "id": 3,
+								 "method": "ui/update-model-context",
+								 "params": {"content": [{"type": "text",
+								   "text": "The user selected these image filenames from their image collection: IMG_2616.jpg, IMG_2606.jpg. Use them as image references if relevant to the user's next request."}]}}`,
+								note: 'Nothing is sent to the model yet.' },
+						},
+						{ from: 'host', kind: 'self', label: 'store context', sub: 'replaces the previous one' },
+						{ from: 'host', to: 'view', kind: 'res', label: '{}', sub: 'result' },
+						{ from: 'you', to: 'host', kind: 'act', label: 'your next message', prose: true, sub: '“make an outfit image with these”' },
+						{ from: 'host', to: 'llm', label: 'message + stored context', prose: true, sub: 'the host decides how to include it' },
+						{ divider: 'Ask in chat…  →  ui/message' },
+						{ from: 'you', to: 'view', kind: 'act', label: 'type + Send', prose: true, sub: '“Which goes with white sneakers?”' },
+						{
+							from: 'view', to: 'host', label: 'ui/message', sub: 'role: "user"',
+							payload: { title: 'ui/message', code: `
+								{"jsonrpc": "2.0", "id": 4,
+								 "method": "ui/message",
+								 "params": {"role": "user",
+								   "content": [{"type": "text",
+								     "text": "Which goes with white sneakers?\\n\\nSelected image filenames: IMG_2616.jpg, IMG_2606.jpg"}]}}`,
+								note: 'The host may ask you to confirm before sending.' },
+						},
+						{ from: 'host', to: 'view', kind: 'res', label: '{}', sub: 'result' },
+						{ from: 'host', to: 'llm', label: 'new user turn', prose: true, sub: 'shows in chat as your message' },
+						{ from: 'llm', to: 'host', label: 'tool calls…', prose: true, sub: 'e.g. generate_image with those filenames' },
+					],
+				},
+			];
+
+			SEQUENCES.forEach(spec => buildSequence(document.querySelector(`[data-seq="${spec.id}"]`), spec));
+		})();
+		</script>
+
+		<script src="https://cdn.jsdelivr.net/npm/reveal.js/dist/reveal.min.js"></script>
+		<script src="https://cdn.jsdelivr.net/npm/reveal.js@4.5.0/plugin/highlight/highlight.js"></script>
+		<script src="https://cdn.jsdelivr.net/npm/reveal.js-menu@2.1.0/menu.js"></script>
+		<script>
+			Reveal.initialize({
+				width: 1280,
+				height: 720,
+				hash: true,
+				center: false,
+				slideNumber: true,
+				showNotes: false,
+				margin: 0,
+				preloadIframes: true,
+				autoPlayMedia: true,
+				plugins: [RevealHighlight, RevealMenu],
+				pdfSeparateFragments: true,
+			});
+
+			// Hanging indent: a wrapped code line continues under its own indentation.
+			Reveal.on('ready', () => {
+				document.querySelectorAll('.panel pre code').forEach(code => {
+					const lines = code.innerHTML.split('\n');
+					const count = (l, re) => (l.match(re) || []).length;
+					if (!lines.every(l => count(l, /<span\b/g) === count(l, /<\/span>/g))) return;
+					code.innerHTML = lines.map(l => `<span class="ln" style="--i:${l.match(/^ */)[0].length + 2}">${l || ' '}</span>`).join('');
+				});
+			});
+		</script>
+	</body>
+</html>

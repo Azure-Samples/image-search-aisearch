@@ -4,18 +4,26 @@ import mimetypes
 import os
 import subprocess
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from azure.identity import AzureDeveloperCliCredential, ManagedIdentityCredential
 from azure.search.documents.aio import SearchClient
 from azure.search.documents.models import VectorizableTextQuery
 from dotenv import load_dotenv
+from image_dataset import (
+    is_dataset_image,
+    private_image_container,
+    private_image_directory,
+)
 from quart import (
     Blueprint,
     Quart,
+    abort,
     current_app,
     jsonify,
     request,
     send_from_directory,
+    url_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -66,10 +74,20 @@ async def search():
     )
     response_results = []
     async for result in results:
-        response_results.append(
-            {"score": result["@search.score"], "url": result["metadata_storage_path"]}
-        )
+        url = result["metadata_storage_path"]
+        if current_app.config.get("LOCAL_IMAGE_DIRECTORY"):
+            filename = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+            url = url_for("routes.local_image", filename=filename)
+        response_results.append({"score": result["@search.score"], "url": url})
     return jsonify(response_results)
+
+
+@bp.get("/local-images/<filename>")
+async def local_image(filename: str):
+    directory = current_app.config.get("LOCAL_IMAGE_DIRECTORY")
+    if not directory or not is_dataset_image(directory / filename):
+        abort(404)
+    return await send_from_directory(directory, filename)
 
 
 @bp.before_app_serving
@@ -124,5 +142,7 @@ def create_app():
 
     if not os.getenv("RUNNING_IN_PRODUCTION"):
         load_azd_env()
+        if private_image_container():
+            app.config["LOCAL_IMAGE_DIRECTORY"] = private_image_directory()
 
     return app

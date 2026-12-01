@@ -101,6 +101,36 @@
     "chatCompletionDeploymentSkuName": {
       "value": "${AZURE_OPENAI_CHAT_DEPLOYMENT_SKU=GlobalStandard}"
     },
+    "deployMaiImage": {
+      "value": "${DEPLOY_MAI_IMAGE=false}"
+    },
+    "maiServiceName": {
+      "value": "${AZURE_MAI_SERVICE}"
+    },
+    "maiLocation": {
+      "value": "${AZURE_MAI_LOCATION=westcentralus}"
+    },
+    "maiResourceGroupName": {
+      "value": "${AZURE_MAI_RESOURCE_GROUP}"
+    },
+    "maiSkuName": {
+      "value": "${AZURE_MAI_SKU_NAME=S0}"
+    },
+    "maiImageModelName": {
+      "value": "${AZURE_MAI_IMAGE_MODEL=MAI-Image-2.7}"
+    },
+    "maiImageDeploymentName": {
+      "value": "${AZURE_MAI_IMAGE_DEPLOYMENT=MAI-Image-2.7}"
+    },
+    "maiImageModelVersion": {
+      "value": "${AZURE_MAI_IMAGE_MODEL_VERSION=2026-11-02}"
+    },
+    "maiImageDeploymentSkuName": {
+      "value": "${AZURE_MAI_IMAGE_DEPLOYMENT_SKU=GlobalStandard}"
+    },
+    "maiImageDeploymentCapacity": {
+      "value": "${AZURE_MAI_IMAGE_DEPLOYMENT_CAPACITY=1}"
+    },
     "runningOnGh": {
       "value": "${GITHUB_ACTIONS}"
     }

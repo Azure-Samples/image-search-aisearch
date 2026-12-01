@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="color-scheme" content="light dark">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Generated image</title>
+    <style>
+        /* Host-provided MCP Apps style variables, with fallbacks for hosts that omit them. */
+        :root {
+            color-scheme: light dark;
+            --app-bg: var(--color-background-primary, Canvas);
+            --app-surface: var(--color-background-secondary, color-mix(in srgb, CanvasText 4%, Canvas));
+            --app-text: var(--color-text-primary, CanvasText);
+            --app-muted: var(--color-text-secondary, GrayText);
+            --app-danger: var(--color-text-danger, light-dark(#b42318, #f97066));
+            --app-border: var(--color-border-primary, color-mix(in srgb, CanvasText 18%, transparent));
+        }
+        body {
+            margin: 0;
+            background: var(--app-bg);
+            color: var(--app-text);
+            font-family: var(--font-sans, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+            font-size: var(--font-text-md-size, 14px);
+            line-height: var(--font-text-md-line-height, 1.4);
+        }
+        figure {
+            margin: 0;
+            overflow: hidden;
+            border: var(--border-width-regular, 1px) solid var(--app-border);
+            border-radius: var(--border-radius-xl, 12px);
+            background: var(--app-surface);
+        }
+        img { display: block; width: 100%; max-height: 480px; object-fit: contain; }
+        #status, figcaption { padding: 8px 12px; }
+        #status { color: var(--app-muted); }
+        #status.error { color: var(--app-danger); }
+        #prompt, #references { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #references { color: var(--app-muted); font-size: var(--font-text-sm-size, 12px); }
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+    <main>
+        <figure>
+            <div id="status" role="status">Generating image…</div>
+            <img hidden alt="">
+            <figcaption hidden>
+                <div id="prompt"></div>
+                <div id="references"></div>
+            </figcaption>
+        </figure>
+    </main>
+    <script type="module">
+        import {
+            App,
+            applyDocumentTheme,
+            applyHostFonts,
+            applyHostStyleVariables,
+        } from "https://unpkg.com/@modelcontextprotocol/ext-apps@0.4.0/app-with-deps";
+
+        const app = new App({ name: "Generated Image", version: "1.0.0" });
+        const main = document.querySelector("main");
+        const status = document.querySelector("#status");
+        const image = document.querySelector("img");
+        const caption = document.querySelector("figcaption");
+        const prompt = document.querySelector("#prompt");
+        const references = document.querySelector("#references");
+
+        function applyHostContext(context) {
+            if (context?.theme) applyDocumentTheme(context.theme);
+            if (context?.styles?.variables) applyHostStyleVariables(context.styles.variables);
+            if (context?.styles?.css?.fonts) applyHostFonts(context.styles.css.fonts);
+            const insets = context?.safeAreaInsets;
+            if (insets) main.style.padding = `${insets.top}px ${insets.right}px ${insets.bottom}px ${insets.left}px`;
+        }
+
+        function showCaption(promptText, names) {
+            prompt.title = prompt.textContent = promptText || "";
+            references.title = references.textContent = names?.length ? `References: ${names.join(", ")}` : "";
+            caption.hidden = !promptText && !names?.length;
+        }
+
+        function showStatus(text, isError = false) {
+            status.textContent = text;
+            status.classList.toggle("error", isError);
+            status.hidden = false;
+            image.hidden = true;
+        }
+
+        app.ontoolinput = ({ arguments: args }) => {
+            const names = Array.isArray(args?.reference_images)
+                ? args.reference_images.filter((name) => typeof name === "string" && !/^(?:[a-z][\w+.-]*:|\/)/i.test(name.trim()))
+                : [];
+            showCaption(typeof args?.prompt === "string" ? args.prompt : "", names);
+            showStatus("Generating image…");
+        };
+
+        app.ontoolresult = ({ content, structuredContent, isError }) => {
+            const png = content?.find((block) => block.type === "image" && block.mimeType === "image/png");
+            const imageData = structuredContent?.imageData?.[0] || png?.data;
+            if (isError || !imageData) {
+                const message = content?.find((block) => block.type === "text")?.text;
+                showStatus(message || "No generated image was returned.", true);
+                return;
+            }
+            image.src = `data:image/png;base64,${imageData}`;
+            image.alt = structuredContent?.prompt ? `Generated image: ${structuredContent.prompt}` : "Generated image";
+            showCaption(structuredContent?.prompt, structuredContent?.reference_images);
+            status.hidden = true;
+            image.hidden = false;
+        };
+
+        app.ontoolcancelled = ({ reason }) => {
+            showStatus(reason ? `Image generation was cancelled: ${reason}` : "Image generation was cancelled.");
+        };
+
+        app.onhostcontextchanged = applyHostContext;
+        app.onerror = console.error;
+
+        try {
+            await app.connect();
+            applyHostContext(app.getHostContext());
+        } catch (error) {
+            showStatus(`Couldn't connect to the chat host: ${error.message}`, true);
+        }
+    </script>
+</body>
+</html>

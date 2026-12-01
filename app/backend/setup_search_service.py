@@ -42,13 +42,14 @@ from azure.search.documents.indexes.models import (
 )
 from azure.storage.blob import BlobServiceClient
 from dotenv import load_dotenv
+from image_dataset import (
+    SAMPLE_CONTAINER,
+    is_dataset_image,
+    private_image_container,
+    private_image_directory,
+)
 
 logger = logging.getLogger(__name__)
-
-sample_container_name = "image-embedding-sample-data"
-sample_datasource_name = "image-embedding-datasource"
-sample_indexer_name = "image-embedding-indexer"
-sample_skillset_name = "image-vision-vectorize-skillset"
 
 
 def main():
@@ -56,6 +57,14 @@ def main():
     credential = AzureDeveloperCliCredential(tenant_id=os.environ["AZURE_TENANT_ID"])
     search_service_name = os.environ["AZURE_SEARCH_SERVICE"]
     search_index_name = os.environ["AZURE_SEARCH_INDEX"]
+    private_container = private_image_container()
+    container_name = private_container or SAMPLE_CONTAINER
+    prefix = f"{search_index_name}-images" if private_container else "image-embedding"
+    datasource_name = f"{prefix}-datasource"
+    indexer_name = f"{prefix}-indexer"
+    skillset_name = (
+        f"{prefix}-skillset" if private_container else "image-vision-vectorize-skillset"
+    )
     vision_endpoint = os.environ["AZURE_COMPUTERVISION_ACCOUNT_URL"]
     chat_completion_uri = os.environ.get("AZURE_OPENAI_CHAT_COMPLETION_URI")
 
@@ -66,23 +75,35 @@ def main():
     )
 
     print("Uploading sample data...")
-    upload_sample_data(credential)
+    upload_sample_data(credential, private_container)
 
     print(f"Create or update sample index {search_index_name}...")
     create_or_update_sample_index(
         search_index_client, search_index_name, vision_endpoint
     )
 
-    print(f"Create or update sample data source {sample_datasource_name}...")
-    create_or_update_datasource(search_indexer_client, credential)
-
-    print(f"Create or update vision skillset {sample_skillset_name}...")
-    create_or_update_skillset(
-        search_indexer_client, vision_endpoint, chat_completion_uri
+    print(f"Create or update sample data source {datasource_name}...")
+    create_or_update_datasource(
+        search_indexer_client, credential, datasource_name, container_name
     )
 
-    print(f"Create or update sample indexer {sample_indexer_name}")
-    create_or_update_indexer(search_indexer_client, search_index_name)
+    print(f"Create or update vision skillset {skillset_name}...")
+    create_or_update_skillset(
+        search_indexer_client,
+        skillset_name,
+        search_index_name,
+        vision_endpoint,
+        chat_completion_uri,
+    )
+
+    print(f"Create or update sample indexer {indexer_name}")
+    create_or_update_indexer(
+        search_indexer_client,
+        search_index_name,
+        indexer_name,
+        datasource_name,
+        skillset_name,
+    )
 
 
 def load_azd_env():
@@ -120,24 +141,37 @@ def get_blob_connection_string(credential) -> str:
     return f"DefaultEndpointsProtocol=https;AccountName={storage_account_name};AccountKey={storage_account_keys.keys[0].value};EndpointSuffix=core.windows.net"
 
 
-def upload_sample_data(credential) -> None:
+def upload_sample_data(credential, private_container: str | None) -> None:
     # Connect to Blob Storage
     account_url = os.environ["AZURE_STORAGE_ACCOUNT_BLOB_URL"]
     blob_service_client = BlobServiceClient(
         account_url=account_url, credential=credential
     )
-    container_client = blob_service_client.get_container_client(sample_container_name)
-    if not container_client.exists():
-        container_client.create_container(public_access="blob")
-
-    sample_data_directory = Path.cwd() / "pictures"
+    container_client = blob_service_client.get_container_client(
+        private_container or SAMPLE_CONTAINER
+    )
+    sample_data_directory = (
+        private_image_directory() if private_container else Path.cwd() / "pictures"
+    )
     if not sample_data_directory.is_dir():
         raise FileNotFoundError(
             f"Sample data directory not found: {sample_data_directory}"
         )
+    if not container_client.exists():
+        container_client.create_container(
+            public_access=None if private_container else "blob"
+        )
+    elif (
+        private_container and container_client.get_container_properties().public_access
+    ):
+        raise ValueError(
+            f"Refusing to upload private images to public container {private_container}."
+        )
 
     for file_path in sorted(sample_data_directory.iterdir()):
-        if not file_path.is_file():
+        if not file_path.is_file() or (
+            private_container and not is_dataset_image(file_path)
+        ):
             continue
 
         blob_name = file_path.name
@@ -221,19 +255,28 @@ def create_or_update_sample_index(
     search_index_client.create_or_update_index(index)
 
 
-def create_or_update_datasource(search_indexer_client: SearchIndexerClient, credential):
+def create_or_update_datasource(
+    search_indexer_client: SearchIndexerClient,
+    credential,
+    datasource_name: str,
+    container_name: str,
+):
     connection_string = get_blob_connection_string(credential)
     data_source = SearchIndexerDataSourceConnection(
-        name=sample_datasource_name,
+        name=datasource_name,
         type="azureblob",
         connection_string=connection_string,
-        container=SearchIndexerDataContainer(name=sample_container_name),
+        container=SearchIndexerDataContainer(name=container_name),
     )
     search_indexer_client.create_or_update_data_source_connection(data_source)
 
 
 def create_or_update_indexer(
-    search_indexer_client: SearchIndexerClient, search_index_name: str
+    search_indexer_client: SearchIndexerClient,
+    search_index_name: str,
+    indexer_name: str,
+    datasource_name: str,
+    skillset_name: str,
 ):
     # Enable normalized image generation so the skill can vectorize consistent sized inputs.
     indexing_parameters = IndexingParameters(
@@ -243,15 +286,15 @@ def create_or_update_indexer(
         )
     )
     indexer = SearchIndexer(
-        name=sample_indexer_name,
+        name=indexer_name,
         description="Indexer to index normalized images and generate embeddings",
-        skillset_name=sample_skillset_name,
+        skillset_name=skillset_name,
         target_index_name=search_index_name,
-        data_source_name=sample_datasource_name,
+        data_source_name=datasource_name,
         parameters=indexing_parameters,
     )
     search_indexer_client.create_or_update_indexer(indexer)
-    search_indexer_client.run_indexer(sample_indexer_name)
+    search_indexer_client.run_indexer(indexer_name)
 
 
 # Prompt for image verbalization skill
@@ -275,6 +318,8 @@ Context: If relevant, relate the image to the broader content of the technical d
 
 def create_or_update_skillset(
     search_indexer_client: SearchIndexerClient,
+    skillset_name: str,
+    search_index_name: str,
     vision_endpoint: str,
     chat_completion_uri: str | None = None,
 ):
@@ -342,7 +387,7 @@ def create_or_update_skillset(
     projection = SearchIndexerIndexProjection(
         selectors=[
             SearchIndexerIndexProjectionSelector(
-                target_index_name=os.environ["AZURE_SEARCH_INDEX"],
+                target_index_name=search_index_name,
                 parent_key_field_name="document_id",
                 source_context="/document/normalized_images/*",
                 # Map skill output vector to embedding field & copy metadata_storage_path
@@ -373,7 +418,7 @@ def create_or_update_skillset(
     )
 
     skillset = SearchIndexerSkillset(
-        name=sample_skillset_name,
+        name=skillset_name,
         skills=skills,
         index_projection=projection,
         cognitive_services_account=AIServicesAccountIdentity(

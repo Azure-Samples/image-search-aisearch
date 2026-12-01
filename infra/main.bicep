@@ -70,6 +70,20 @@ param chatCompletionModelVersion string = '2025-04-14' // Set in main.parameters
 param chatCompletionDeploymentCapacity int = 100 // Set in main.parameters.json
 param chatCompletionDeploymentSkuName string = 'GlobalStandard' // Set in main.parameters.json
 
+// MAI image model parameters
+@description('Deploy an AI Services account with an MAI image model deployment for MCP image generation.')
+param deployMaiImage bool = false // Set in main.parameters.json
+param maiServiceName string = '' // Set in main.parameters.json
+@description('Location of the MAI account. Pick a region where the MAI image model is available, such as westcentralus.')
+param maiLocation string = 'westcentralus' // Set in main.parameters.json
+param maiResourceGroupName string = '' // Set in main.parameters.json
+param maiSkuName string = 'S0' // Set in main.parameters.json
+param maiImageModelName string = 'MAI-Image-2.7' // Set in main.parameters.json
+param maiImageDeploymentName string = 'MAI-Image-2.7' // Set in main.parameters.json
+param maiImageModelVersion string = '2026-11-02' // Set in main.parameters.json
+param maiImageDeploymentSkuName string = 'GlobalStandard' // Set in main.parameters.json
+param maiImageDeploymentCapacity int = 1 // Set in main.parameters.json
+
 @description('Whether the deployment is running on GitHub Actions')
 param runningOnGh string = ''
 
@@ -115,6 +129,12 @@ resource computerVisionResourceGroup 'Microsoft.Resources/resourceGroups@2022-09
 resource openAiResourceGroup 'Microsoft.Resources/resourceGroups@2022-09-01' existing = if (!empty(openAiResourceGroupName)) {
   name: !empty(openAiResourceGroupName) ? openAiResourceGroupName : resourceGroup.name
 }
+
+resource maiResourceGroup 'Microsoft.Resources/resourceGroups@2022-09-01' existing = if (!empty(maiResourceGroupName)) {
+  name: !empty(maiResourceGroupName) ? maiResourceGroupName : resourceGroup.name
+}
+
+var maiAccountName = !empty(maiServiceName) ? maiServiceName : '${abbrs.cognitiveServicesAccounts}mai${resourceToken}'
 
 module searchService 'core/search/search-services.bicep' = {
   name: 'search-service'
@@ -218,6 +238,53 @@ module openAi 'br/public:avm/res/cognitive-services/account:0.7.2' = {
   }
 }
 
+// AI Services (Foundry) account for MAI image generation and editing
+module mai 'br/public:avm/res/cognitive-services/account:0.14.0' = if (deployMaiImage) {
+  name: 'mai'
+  scope: maiResourceGroup
+  params: {
+    name: maiAccountName
+    location: maiLocation
+    tags: tags
+    kind: 'AIServices'
+    customSubDomainName: maiAccountName
+    publicNetworkAccess: 'Enabled'
+    networkAcls: {
+      defaultAction: 'Allow'
+    }
+    disableLocalAuth: true
+    sku: maiSkuName
+    deployments: [
+      {
+        name: maiImageDeploymentName
+        model: {
+          format: 'Microsoft'
+          name: maiImageModelName
+          version: maiImageModelVersion
+        }
+        sku: {
+          name: maiImageDeploymentSkuName
+          capacity: maiImageDeploymentCapacity
+        }
+      }
+    ]
+    // Local user and hosted MCP identity permissions.
+    roleAssignments: concat(empty(principalId) ? [] : [
+      {
+        principalId: principalId
+        principalType: principalType
+        roleDefinitionIdOrName: 'a97b65f3-24c7-4388-baec-2e87135dc908' // Cognitive Services User
+      }
+    ], deployApps ? [
+      {
+        principalId: mcp!.outputs.identityPrincipalId
+        principalType: 'ServicePrincipal'
+        roleDefinitionIdOrName: 'a97b65f3-24c7-4388-baec-2e87135dc908' // Cognitive Services User
+      }
+    ] : [])
+  }
+}
+
 // Container apps host (including container registry)
 module containerApps 'core/host/container-apps.bicep' = if (deployApps) {
   name: 'container-apps'
@@ -270,7 +337,7 @@ module mcp 'aca-mcp.bicep' = if (deployApps) {
     identityName: '${resourceToken}-id-mcp'
     containerAppsEnvironmentName: containerApps!.outputs.environmentName
     containerRegistryName: containerApps!.outputs.registryName
-    env: [
+    env: concat([
       {name: 'AZURE_SEARCH_INDEX'
         value: searchIndexName
       }
@@ -285,11 +352,19 @@ module mcp 'aca-mcp.bicep' = if (deployApps) {
         name: 'RUNNING_IN_PRODUCTION'
         value: 'true'
       }
-    ]
+    ], deployMaiImage ? [
+      {
+        name: 'AZURE_MAI_ENDPOINT'
+        value: 'https://${maiAccountName}.services.ai.azure.com'
+      }
+      {
+        name: 'AZURE_MAI_IMAGE_DEPLOYMENT'
+        value: maiImageDeploymentName
+      }
+    ] : [])
     exists: mcpExists
   }
 }
-
 
 // Frontend reader role to query index data:
 module frontendSearchReaderRole 'core/security/role.bicep' = if (deployApps) {
@@ -376,6 +451,11 @@ output AZURE_APPINSIGHTS string = deployApps ? monitoring!.outputs.applicationIn
 output AZURE_COMPUTERVISION_ACCOUNT_URL string = computerVision.outputs.endpoint
 
 output AZURE_OPENAI_CHAT_COMPLETION_URI string = '${openAi.outputs.endpoint}openai/deployments/${chatCompletionDeploymentName}/chat/completions?api-version=2024-02-01'
+
+output AZURE_MAI_SERVICE string = deployMaiImage ? mai!.outputs.name : ''
+output AZURE_MAI_RESOURCE_GROUP string = deployMaiImage ? maiResourceGroup.name : ''
+output AZURE_MAI_ENDPOINT string = deployMaiImage ? 'https://${maiAccountName}.services.ai.azure.com' : ''
+output AZURE_MAI_IMAGE_DEPLOYMENT string = deployMaiImage ? maiImageDeploymentName : ''
 
 output SERVICE_ACA_IDENTITY_PRINCIPAL_ID string = deployApps ? aca!.outputs.identityPrincipalId : ''
 output SERVICE_ACA_NAME string = deployApps ? aca!.outputs.name : ''
