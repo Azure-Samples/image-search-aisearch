@@ -98,7 +98,7 @@ Execute the following command, if you don't have any pre-existing Azure services
 
 ### Optional: deploy MAI-Image-2.7
 
-The infrastructure can also deploy the [MAI-Image-2.7](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/use-foundry-models-mai-image) image generation model (preview), which enables the MCP server's `generate_image` tool. To deploy it, run:
+The infrastructure can also deploy the [MAI-Image-2.7](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/use-foundry-models-mai-image) image generation model, which enables the MCP server's `generate_image` tool. To deploy it, run:
 
 ```shell
 azd env set DEPLOY_MAI_IMAGE true
