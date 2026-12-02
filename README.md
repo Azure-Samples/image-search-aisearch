@@ -188,7 +188,7 @@ You can keep the sample index and use a second index on the **same** Search serv
 ```shell
 azd env set AZURE_SEARCH_INDEX closet-index
 azd env set AZURE_IMAGE_CONTAINER closet-images
-azd env set IMAGE_SOURCE_DIRECTORY "/absolute/path/to/converted-photos"
+azd env set IMAGE_SOURCE_DIRECTORY "/absolute/path/to/photos"
 python app/backend/setup_search_service.py
 ```
 
