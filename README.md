@@ -197,17 +197,17 @@ You can keep the sample index and use a second index on the **same** Search serv
 ```shell
 azd env set AZURE_SEARCH_INDEX closet-index
 azd env set AZURE_IMAGE_CONTAINER closet-images
-azd env set IMAGE_SOURCE_DIRECTORY "/absolute/path/to/photos"
+azd env set IMAGE_SOURCE_DIRECTORY "/path/to/photos"
 python app/backend/setup_search_service.py
 ```
 
-Choose **unused** index and container names for a new dataset. Setup uploads only top-level JPEG, PNG, GIF, or WebP files from `IMAGE_SOURCE_DIRECTORY` to the private container, refuses a public container, and creates a separate data source, skillset, and indexer prefixed with `<index>-images-`. Indexing uses the existing AI services and incurs usage charges.
+`AZURE_IMAGE_CONTAINER` defaults to `image-embedding-sample-data` and `IMAGE_SOURCE_DIRECTORY` defaults to the repo's `pictures/` folder. Choose **unused** index and container names for a new dataset. Setup uploads only top-level JPEG, PNG, GIF, or WebP files from `IMAGE_SOURCE_DIRECTORY` to that container. For any index other than the default `image-embedding-index`, it creates a separate data source, skillset, and indexer prefixed with `<index>-images-`. Indexing uses the existing AI services and incurs usage charges.
 
-Restart the local endpoints to use the new dataset. Both read the images from the blob container. The local MCP server binds to loopback for a custom dataset.
+Restart the local endpoints to use the new dataset. Both read the images from the blob container.
 
 To point the deployed apps at the dataset, set these values in the azd environment used for the deployment and run `azd up`. Review the [security guidelines](#security-guidelines) first, since the deployed apps don't authenticate users.
 
-To switch back, select the original azd environment, or restore its previous `AZURE_SEARCH_INDEX` and unset `AZURE_IMAGE_CONTAINER` and `IMAGE_SOURCE_DIRECTORY` if you changed it. Then restart the local endpoints, and run `azd up` if you deployed the dataset. Do **not** run `azd down` to remove a dataset: it shares the backing resources with the original demo.
+To switch back, select the original azd environment, or restore its previous `AZURE_SEARCH_INDEX` and unset `AZURE_IMAGE_CONTAINER` and `IMAGE_SOURCE_DIRECTORY`. Then restart the local endpoints, and run `azd up` if you deployed the dataset. Do **not** run `azd down` to remove a dataset: it shares the backing resources with the original demo.
 
 ## Clean up
 

@@ -86,7 +86,7 @@ async def test_search_results_served_from_blob_container(client):
 
 
 @pytest.mark.asyncio
-async def test_private_dataset_images_come_from_private_container(
+async def test_images_come_from_configured_container(
     mock_env, mock_search_client, monkeypatch
 ):
     monkeypatch.setenv("AZURE_SEARCH_INDEX", "closet-index")

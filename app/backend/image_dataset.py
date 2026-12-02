@@ -1,25 +1,32 @@
 import os
 from pathlib import Path
 
-SAMPLE_CONTAINER = "image-embedding-sample-data"
-
-
-def private_image_container() -> str | None:
-    """Return the private dataset's container, or None when using the sample data."""
-    return os.getenv("AZURE_IMAGE_CONTAINER") or None
+DEFAULT_CONTAINER = "image-embedding-sample-data"
+DEFAULT_SOURCE_DIRECTORY = Path(__file__).resolve().parents[2] / "pictures"
+DEFAULT_INDEX = "image-embedding-index"
 
 
 def image_container() -> str:
-    return private_image_container() or SAMPLE_CONTAINER
+    return os.getenv("AZURE_IMAGE_CONTAINER") or DEFAULT_CONTAINER
 
 
-def private_image_directory() -> Path:
+def image_source_directory() -> Path:
     value = os.getenv("IMAGE_SOURCE_DIRECTORY")
-    if not value or not Path(value).is_absolute() or not Path(value).is_dir():
-        raise ValueError(
-            "Set IMAGE_SOURCE_DIRECTORY to an existing absolute directory."
+    return Path(value) if value else DEFAULT_SOURCE_DIRECTORY
+
+
+def search_resource_names(index_name: str) -> tuple[str, str, str]:
+    """Return the data source, skillset and indexer names for an index."""
+    if index_name == DEFAULT_INDEX:
+        # Existing deployments created these names before other indexes were supported.
+        # Keeping them lets setup update those resources instead of duplicating them.
+        return (
+            "image-embedding-datasource",
+            "image-vision-vectorize-skillset",
+            "image-embedding-indexer",
         )
-    return Path(value)
+    prefix = f"{index_name}-images"
+    return f"{prefix}-datasource", f"{prefix}-skillset", f"{prefix}-indexer"
 
 
 def is_image_filename(name: str) -> bool:

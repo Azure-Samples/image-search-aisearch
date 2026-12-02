@@ -51,8 +51,8 @@ param logAnalyticsName string = '' // Set in main.parameters.json
 param applicationInsightsName string = '' // Set in main.parameters.json
 
 param searchIndexName string = '' // Set in main.parameters.json
-@description('Optional private blob container for a custom image dataset')
-param imageContainerName string = '' // Set in main.parameters.json
+@description('Blob container that holds the indexed images')
+param imageContainerName string = 'image-embedding-sample-data' // Set in main.parameters.json
 
 @description('Deploy both Container Apps and their hosting resources. Set to false to run the web app and MCP server locally.')
 param deployApps bool = true // Set in main.parameters.json
@@ -297,13 +297,6 @@ module containerApps 'core/host/container-apps.bicep' = if (deployApps) {
   }
 }
 
-var imageContainerEnv = empty(imageContainerName) ? [] : [
-  {
-    name: 'AZURE_IMAGE_CONTAINER'
-    value: imageContainerName
-  }
-]
-
 // Container app frontend
 module aca 'aca.bicep' = if (deployApps) {
   name: 'aca'
@@ -315,7 +308,7 @@ module aca 'aca.bicep' = if (deployApps) {
     identityName: '${resourceToken}-id-aca'
     containerAppsEnvironmentName: containerApps!.outputs.environmentName
     containerRegistryName: containerApps!.outputs.registryName
-    env: concat([
+    env: [
       {name: 'AZURE_SEARCH_INDEX'
         value: searchIndexName
       }
@@ -327,10 +320,14 @@ module aca 'aca.bicep' = if (deployApps) {
         value: storage.outputs.name
       }
       {
+        name: 'AZURE_IMAGE_CONTAINER'
+        value: imageContainerName
+      }
+      {
         name: 'RUNNING_IN_PRODUCTION'
         value: 'true'
       }
-    ], imageContainerEnv)
+    ]
     exists: acaExists
   }
 }
@@ -358,10 +355,14 @@ module mcp 'aca-mcp.bicep' = if (deployApps) {
         value: storage.outputs.name
       }
       {
+        name: 'AZURE_IMAGE_CONTAINER'
+        value: imageContainerName
+      }
+      {
         name: 'RUNNING_IN_PRODUCTION'
         value: 'true'
       }
-    ], imageContainerEnv, deployMaiImage ? [
+    ], deployMaiImage ? [
       {
         name: 'AZURE_MAI_ENDPOINT'
         value: 'https://${maiAccountName}.services.ai.azure.com'
@@ -458,6 +459,7 @@ output AZURE_SEARCH_SERVICE_RESOURCE_GROUP string = searchServiceResourceGroup.n
 output AZURE_SEARCH_SERVICE_LOCATION string = searchService.outputs.location
 output AZURE_SEARCH_SERVICE_SKU string = searchService.outputs.sku
 output AZURE_SEARCH_INDEX string = searchIndexName
+output AZURE_IMAGE_CONTAINER string = imageContainerName
 
 output AZURE_STORAGE_ACCOUNT_ID string = storage.outputs.id
 output AZURE_STORAGE_ACCOUNT_LOCATION string = storage.outputs.location

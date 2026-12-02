@@ -6,7 +6,7 @@
 
 Load the resource names from the azd environment:
 
-The commands below show the default nature dataset. If the selected azd environment sets `AZURE_IMAGE_CONTAINER`, use its value instead of `image-embedding-sample-data` and use `${AZURE_SEARCH_INDEX}-images-indexer` instead of `image-embedding-indexer` in **all** status, run, and reset calls.
+The commands below show the default nature dataset. If `AZURE_SEARCH_INDEX` isn't `image-embedding-index`, use `${AZURE_SEARCH_INDEX}-images-indexer` instead of `image-embedding-indexer` in **all** status, run, and reset calls. If `AZURE_IMAGE_CONTAINER` is set, use its value instead of `image-embedding-sample-data`.
 
 ```bash
 eval "$(azd env get-values | grep -E '^AZURE_(SEARCH_SERVICE|SEARCH_INDEX|STORAGE_ACCOUNT)=')"

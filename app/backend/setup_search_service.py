@@ -44,9 +44,9 @@ from azure.storage.blob import BlobServiceClient
 from dotenv import load_dotenv
 from image_dataset import (
     image_container,
+    image_source_directory,
     is_dataset_image,
-    private_image_container,
-    private_image_directory,
+    search_resource_names,
 )
 
 logger = logging.getLogger(__name__)
@@ -57,13 +57,9 @@ def main():
     credential = AzureDeveloperCliCredential(tenant_id=os.environ["AZURE_TENANT_ID"])
     search_service_name = os.environ["AZURE_SEARCH_SERVICE"]
     search_index_name = os.environ["AZURE_SEARCH_INDEX"]
-    private_container = private_image_container()
     container_name = image_container()
-    prefix = f"{search_index_name}-images" if private_container else "image-embedding"
-    datasource_name = f"{prefix}-datasource"
-    indexer_name = f"{prefix}-indexer"
-    skillset_name = (
-        f"{prefix}-skillset" if private_container else "image-vision-vectorize-skillset"
+    datasource_name, skillset_name, indexer_name = search_resource_names(
+        search_index_name
     )
     vision_endpoint = os.environ["AZURE_COMPUTERVISION_ACCOUNT_URL"]
     chat_completion_uri = os.environ.get("AZURE_OPENAI_CHAT_COMPLETION_URI")
@@ -74,8 +70,8 @@ def main():
         endpoint=search_url, credential=credential
     )
 
-    print("Uploading sample data...")
-    upload_sample_data(credential, container_name, private_container is not None)
+    print(f"Uploading images to container {container_name}...")
+    upload_sample_data(credential, container_name, image_source_directory())
 
     print(f"Create or update sample index {search_index_name}...")
     create_or_update_sample_index(
@@ -141,25 +137,20 @@ def get_blob_connection_string(credential) -> str:
     return f"DefaultEndpointsProtocol=https;AccountName={storage_account_name};AccountKey={storage_account_keys.keys[0].value};EndpointSuffix=core.windows.net"
 
 
-def upload_sample_data(credential, container_name: str, is_private: bool) -> None:
+def upload_sample_data(credential, container_name: str, source_directory: Path) -> None:
     # Connect to Blob Storage
     account_url = os.environ["AZURE_STORAGE_ACCOUNT_BLOB_URL"]
     blob_service_client = BlobServiceClient(
         account_url=account_url, credential=credential
     )
     container_client = blob_service_client.get_container_client(container_name)
-    sample_data_directory = (
-        private_image_directory() if is_private else Path.cwd() / "pictures"
-    )
-    if not sample_data_directory.is_dir():
-        raise FileNotFoundError(
-            f"Sample data directory not found: {sample_data_directory}"
-        )
+    if not source_directory.is_dir():
+        raise FileNotFoundError(f"Image source directory not found: {source_directory}")
     if not container_client.exists():
         container_client.create_container()
 
-    for file_path in sorted(sample_data_directory.iterdir()):
-        if not file_path.is_file() or (is_private and not is_dataset_image(file_path)):
+    for file_path in sorted(source_directory.iterdir()):
+        if not is_dataset_image(file_path):
             continue
 
         blob_name = file_path.name
