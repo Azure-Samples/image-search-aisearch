@@ -7,7 +7,15 @@ import httpx
 import mcp_server
 import pytest
 from fastmcp import Client
+from mcp.client.extension import ClientExtension
 from PIL import Image
+
+
+class AppsClientExtension(ClientExtension):
+    identifier = mcp_server.UI_EXTENSION_ID
+
+    def settings(self):
+        return {"mimeTypes": ["text/html;profile=mcp-app"]}
 
 
 def image_bytes(size=(900, 1200), image_format="PNG"):
@@ -78,13 +86,150 @@ async def test_display_image_files_keeps_image_bytes_out_of_content(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_generate_image_advertises_readable_mcp_app():
-    async with Client(mcp_server.mcp) as client:
+async def test_image_search_returns_results_as_json_text_without_structured_content(
+    monkeypatch,
+):
+    class MockResults:
+        def __aiter__(self):
+            async def gen():
+                yield {
+                    "metadata_storage_path": "https://acct.blob.core.windows.net/closet/tops/shirt.png",
+                    "verbalized_image": "A blue shirt",
+                }
+
+            return gen()
+
+    async def search(**_kwargs):
+        return MockResults()
+
+    monkeypatch.setattr(
+        mcp_server, "get_search_client", lambda: SimpleNamespace(search=search)
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "get_blob_service_client",
+        lambda: MockBlobServiceClient(image_bytes((300, 200))),
+    )
+
+    result = await mcp_server.image_search("blue shirt")
+
+    assert [block.type for block in result.content] == ["text", "image"]
+    assert json.loads(result.content[0].text) == {
+        "query": "blue shirt",
+        "results": [
+            {
+                "filename": "tops/shirt.png",
+                "display_name": "shirt.png",
+                "description": "A blue shirt",
+            }
+        ],
+    }
+    assert result.structured_content is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["2026-07-28", "legacy"])
+async def test_generate_image_advertises_readable_mcp_app(mode):
+    async with Client(mcp_server.mcp, mode=mode) as client:
+        assert client.protocol_version == (
+            "2025-11-25" if mode == "legacy" else "2026-07-28"
+        )
         tool = next(t for t in await client.list_tools() if t.name == "generate_image")
-        assert "ctx" not in tool.inputSchema["properties"]
+        assert "ctx" not in tool.input_schema["properties"]
         (resource,) = await client.read_resource(tool.meta["ui"]["resourceUri"])
-        assert resource.mimeType == "text/html;profile=mcp-app"
+        assert resource.mime_type == "text/html;profile=mcp-app"
         assert "app.ontoolresult" in resource.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["2026-07-28", "legacy"])
+@pytest.mark.parametrize("supports_apps", [False, True])
+async def test_generate_image_uses_declared_client_capabilities(
+    monkeypatch, mode, supports_apps
+):
+    output_png = image_bytes((80, 60))
+
+    def handler(_request):
+        return httpx.Response(
+            200, json={"data": [{"b64_json": base64.b64encode(output_png).decode()}]}
+        )
+
+    set_up_mai(monkeypatch, handler)
+    async with Client(
+        mcp_server.mcp,
+        mode=mode,
+        extensions=[AppsClientExtension()] if supports_apps else [],
+    ) as client:
+        result = await client.call_tool("generate_image", {"prompt": "A blue jacket"})
+
+    assert [block.type for block in result.content] == [
+        "text" if supports_apps else "image"
+    ]
+    assert "imageData" not in result.structured_content
+    assert ("imageData" in (result.meta or {})) == supports_apps
+    assert result.structured_content["output_size"] == {"width": 80, "height": 60}
+
+
+@pytest.mark.asyncio
+async def test_modern_http_capabilities_are_request_scoped(monkeypatch):
+    output_png = image_bytes((80, 60))
+    set_up_mai(
+        monkeypatch,
+        lambda _request: httpx.Response(
+            200, json={"data": [{"b64_json": base64.b64encode(output_png).decode()}]}
+        ),
+    )
+    app = mcp_server.mcp.http_app()
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://localhost"
+        ) as client,
+    ):
+        for supports_apps in [True, False, True]:
+            capabilities = (
+                {
+                    "extensions": {
+                        AppsClientExtension.identifier: AppsClientExtension().settings()
+                    }
+                }
+                if supports_apps
+                else {}
+            )
+            response = await client.post(
+                "/mcp",
+                headers={
+                    "Accept": "application/json, text/event-stream",
+                    "MCP-Protocol-Version": "2026-07-28",
+                    "Mcp-Method": "tools/call",
+                    "Mcp-Name": "generate_image",
+                },
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "generate_image",
+                        "arguments": {"prompt": "A blue jacket"},
+                        "_meta": {
+                            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                            "io.modelcontextprotocol/clientInfo": {
+                                "name": "test-client",
+                                "version": "1",
+                            },
+                            "io.modelcontextprotocol/clientCapabilities": capabilities,
+                        },
+                    },
+                },
+            )
+            assert response.status_code == 200
+            assert "mcp-session-id" not in response.headers
+            result = response.json()["result"]
+            assert [block["type"] for block in result["content"]] == [
+                "text" if supports_apps else "image"
+            ]
+            assert "imageData" not in result["structuredContent"]
+            assert ("imageData" in result.get("_meta", {})) == supports_apps
 
 
 @pytest.mark.asyncio
@@ -133,13 +278,15 @@ async def test_generate_image_calls_generations_without_references(
     assert checked_extensions == [mcp_server.UI_EXTENSION_ID]
     if supports_apps:
         assert [block.type for block in result.content] == ["text"]
-        assert result.structured_content["imageData"] == [
-            base64.b64encode(mcp_server.prepare_generated_image(output_png)[0]).decode()
-        ]
-        assert result.meta is None
+        assert "imageData" not in result.structured_content
+        assert result.meta == {
+            "imageData": [
+                base64.b64encode(mcp_server.prepare_generated_image(output_png)[0]).decode()
+            ]
+        }
     else:
         assert len(result.content) == 1
-        assert result.content[0].mimeType == "image/png"
+        assert result.content[0].mime_type == "image/png"
         assert result.meta is None
 
 

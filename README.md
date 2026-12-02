@@ -25,7 +25,11 @@ The web application provides a simple search box and a gallery of matching resul
 
 ![Screenshot of the image search web application](screenshot_webapp.png)
 
-The MCP server is built with Python/FastMCP, and includes tools that can be used by any MCP client, such as VS Code GitHub Copilot.
+The MCP server is built with Python/FastMCP 4, and includes tools that can be used by any MCP client, such as VS Code GitHub Copilot.
+
+The same endpoint supports MCP `2026-07-28` (sessionless requests with version and client capabilities in `_meta`, plus optional `server/discover`) and earlier clients using the `initialize` handshake. Upgrading the server does not force clients to use the newer protocol. MCP Apps support is checked for each tool call using the capabilities supplied in the modern request or the legacy session.
+
+HTTP requests return JSON rather than SSE responses so full-size inline images are not constrained by clients' SSE event-size limits. This sample does not stream tool progress.
 
 The `image_search` tool attaches a thumbnail for each match to the tool result, so the agent can inspect the images directly in chat:
 
@@ -37,7 +41,7 @@ The `display_image_files` tool renders selected images in an interactive carouse
 
 When MAI-Image-2.7 is enabled, `generate_image` creates an image from a prompt. Its optional `reference_images` list accepts up to five filenames from `image_search`, for example `["landscapes/lake.jpg", "landscapes/sunset.png"]`. Each reference must be a blob in the configured collection and no larger than 25 MB. Image URLs are not supported.
 
-For clients that advertise MCP Apps support, `generate_image` shows the result in a compact viewer with the prompt and reference names; the PNG is sent in `structuredContent` for UI rendering so it isn't also rendered as a standalone image. Other clients receive the inline PNG. Nothing is saved or indexed.
+For clients that advertise MCP Apps support, `generate_image` shows the result in a compact viewer with the prompt and reference names; the PNG is sent in the result's `_meta` for UI rendering so it isn't also rendered as a standalone image or forwarded to the model. Other clients receive the inline PNG. Nothing is saved or indexed.
 
 This project uses the sample nature data set from [Vision Studio](https://learn.microsoft.com/azure/ai-services/computer-vision/overview-vision-studio).
 

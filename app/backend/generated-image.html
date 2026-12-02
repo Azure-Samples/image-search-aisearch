@@ -57,7 +57,7 @@
             applyDocumentTheme,
             applyHostFonts,
             applyHostStyleVariables,
-        } from "https://unpkg.com/@modelcontextprotocol/ext-apps@0.4.0/app-with-deps";
+        } from "https://unpkg.com/@modelcontextprotocol/ext-apps@2.0.4/app-with-deps";
 
         const app = new App({ name: "Generated Image", version: "1.0.0" });
         const main = document.querySelector("main");
@@ -96,9 +96,9 @@
             showStatus("Generating image…");
         };
 
-        app.ontoolresult = ({ content, structuredContent, isError }) => {
+        app.ontoolresult = ({ content, structuredContent, _meta, isError }) => {
             const png = content?.find((block) => block.type === "image" && block.mimeType === "image/png");
-            const imageData = structuredContent?.imageData?.[0] || png?.data;
+            const imageData = _meta?.imageData?.[0] || png?.data;
             if (isError || !imageData) {
                 const message = content?.find((block) => block.type === "text")?.text;
                 showStatus(message || "No generated image was returned.", true);

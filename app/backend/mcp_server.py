@@ -19,7 +19,7 @@ from fastmcp import Context, FastMCP
 from fastmcp.apps import AppConfig, ResourceCSP
 from fastmcp.apps.config import UI_EXTENSION_ID
 from fastmcp.server.lifespan import lifespan
-from fastmcp.tools.tool import ToolResult
+from fastmcp.tools import ToolResult
 from fastmcp.utilities.types import Image
 from image_dataset import SAMPLE_CONTAINER, private_image_container
 from PIL import Image as PILImage
@@ -296,7 +296,13 @@ async def _fetch_reference_images(references: list[str]) -> list[tuple[str, byte
     return reference_data
 
 
-@mcp.tool(app=AppConfig(resource_uri=GENERATED_IMAGE_URI))
+@mcp.tool(
+    app=AppConfig(
+        resource_uri=GENERATED_IMAGE_URI,
+        # The gallery App View calls this tool for "Make a collage", so it must be visible to apps too.
+        visibility=["model", "app"],
+    )
+)
 async def generate_image(
     prompt: Annotated[str, "Description of the image to generate."],
     reference_images: Annotated[
@@ -322,7 +328,7 @@ async def generate_image(
     in a new setting", or "combine these two". Find the images with image_search
     first, then pass their filenames as reference_images so the real subjects are
     reproduced rather than described. Without references, generates from the
-    prompt alone. Apps-capable clients receive the image in structuredContent for
+    prompt alone. Apps-capable clients receive the image in _meta for
     the viewer; other clients receive it inline. Nothing is saved.
     """
     if not prompt or not prompt.strip():
@@ -409,12 +415,13 @@ async def generate_image(
         "usage": result.get("usage", {}),
     }
     if ctx and ctx.client_supports_extension(UI_EXTENSION_ID):
-        structured_content["imageData"] = [
-            base64.b64encode(inline_image).decode("ascii")
-        ]
+        # The App View renders the PNG, so content stays text-only to avoid a duplicate render.
+        # The base64 goes in _meta, not structuredContent: some hosts (like VS Code) forward
+        # structuredContent to the model, where megabytes of base64 waste context.
         return ToolResult(
             content="Image generated successfully.",
             structured_content=structured_content,
+            meta={"imageData": [base64.b64encode(inline_image).decode("ascii")]},
         )
 
     return ToolResult(
@@ -508,6 +515,8 @@ async def display_image_files(
         structured_content={
             "images": image_results,
         },
+        # Full-size base64 goes in _meta, which hosts don't pass to the model.
+        # structuredContent may reach the model in some hosts, so it holds only small metadata.
         meta={"imageData": image_data},
     )
 
@@ -578,12 +587,10 @@ async def image_search(
             logger.error(f"Failed to fetch image from {url}: {e}")
             continue
 
+    # No structuredContent: nothing reads it programmatically, and the model needs
+    # content anyway for the images, so hosts would show it the JSON twice.
     return ToolResult(
-        content=images,
-        structured_content={
-            "query": query,
-            "results": image_results,
-        },
+        content=[json.dumps({"query": query, "results": image_results}), *images]
     )
 
 
@@ -591,5 +598,9 @@ if __name__ == "__main__":
     ensure_env_loaded()
     local_private = not os.getenv("RUNNING_IN_PRODUCTION") and private_image_container()
     mcp.run(
-        transport="http", host="127.0.0.1" if local_private else "0.0.0.0", port=8001
+        transport="http",
+        host="127.0.0.1" if local_private else "0.0.0.0",
+        port=8001,
+        # Full-size images can exceed clients' default SSE event-size limits.
+        json_response=True,
     )
