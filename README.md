@@ -35,7 +35,7 @@ The `display_image_files` tool renders selected images in an interactive carouse
 
 ![GitHub Copilot displaying selected images in an MCP app carousel](screenshot_copilot_app.png)
 
-When [MAI-Image-2.7 is deployed](#optional-deploy-mai-image-27), the `generate_image` tool creates new images from a prompt, optionally using up to five `image_search` results as reference images.
+When [MAI-Image-2.7 is deployed](#provision-mai-image-generation-model-optional), the `generate_image` tool creates new images from a prompt, optionally using up to five `image_search` results as reference images.
 
 This project uses the sample nature data set from [Vision Studio](https://learn.microsoft.com/azure/ai-services/computer-vision/overview-vision-studio).
 
@@ -96,18 +96,31 @@ Execute the following command, if you don't have any pre-existing Azure services
     * **Important**: Beware that the resources created by this command will incur immediate costs, primarily from the AI Search resource. These resources may accrue costs even if you interrupt the command before it is fully executed. You can run `azd down` or delete the resources manually to avoid unnecessary spending.
 1. After the application has been successfully deployed you will see a URL printed to the console.  Click that URL to interact with the application in your browser.
 
-### Optional: deploy MAI-Image-2.7
+### Provision MAI image generation model (Optional)
 
 The infrastructure can also deploy the [MAI-Image-2.7](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/use-foundry-models-mai-image) image generation model, which enables the MCP server's `generate_image` tool. To deploy it, run:
 
 ```shell
 azd env set DEPLOY_MAI_IMAGE true
-azd provision
+azd up
 ```
 
 This creates a separate Foundry account with the model deployment and gives your user and (when deployed) the MCP server identity the `Cognitive Services User` role on it. The account disables key authentication, so calls use a Microsoft Entra ID token.
 
-The model runs in `westcentralus` by default. It's also available in `westeurope`, `southindia` and `uaenorth`. To use one of those regions, run `azd env set AZURE_MAI_LOCATION <region>` before provisioning.
+The model is provisioned in `westcentralus` by default. To use another supported region, run `azd env set AZURE_MAI_LOCATION <region>` before provisioning.
+
+### Provision Azure resources without deploying apps
+
+To run both endpoints locally without creating Container Apps, configure your azd environment and provision only the backing services:
+
+```shell
+azd env set DEPLOY_APPS false
+azd up
+```
+
+The `deployApps` Bicep parameter defaults to `true`. Setting `DEPLOY_APPS=false` skips both hosted apps, their identities and role assignments, the Container Apps environment, Container Registry, and application monitoring. Search, Storage, Vision, Azure OpenAI, local-user permissions, and the post-provision search setup still run.
+
+To enable hosted apps later, run `azd env set DEPLOY_APPS true` followed by `azd up`.
 
 ## How the indexer works
 
@@ -141,22 +154,7 @@ After running `azd up`, you can test both deployed Container Apps.
 
 ## Testing local endpoints
 
-The local endpoints use your signed-in Azure identity to access the Azure services. First provision those services using either `azd up` as described above, or the local-only option below.
-
-### Provision Azure services without hosted apps
-
-To run both endpoints locally without creating Container Apps or user-assigned managed identities, configure your azd environment and provision only the backing services:
-
-```shell
-azd env set DEPLOY_APPS false
-azd up
-```
-
-The `deployApps` Bicep parameter defaults to `true`. Setting `DEPLOY_APPS=false` skips both hosted apps, their identities and role assignments, the Container Apps environment, Container Registry, and application monitoring. Search, Storage, Vision, Azure OpenAI, local-user permissions, and the post-provision search setup still run.
-
-The project-level prepackage hook still builds the frontend. Disabling app provisioning does not delete hosting resources from an earlier deployment.
-
-To enable hosted apps later, run `azd env set DEPLOY_APPS true` followed by `azd up`.
+The local endpoints use your signed-in Azure identity to access the Azure services. First provision those services using either `azd up` as described above, or [without deploying apps](#provision-azure-resources-without-deploying-apps).
 
 ### Local web app
 
