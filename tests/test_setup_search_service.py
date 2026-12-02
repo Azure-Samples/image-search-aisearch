@@ -21,13 +21,13 @@ class FakeBlobClient:
 
 class FakeContainerClient:
     def __init__(self) -> None:
-        self.created_public_access: str | None = None
+        self.created_public_access: str | None = "unset"
         self.uploaded_blobs: list[str] = []
 
     def exists(self) -> bool:
         return False
 
-    def create_container(self, public_access: str | None) -> None:
+    def create_container(self, public_access: str | None = None) -> None:
         self.created_public_access = public_access
 
     def get_blob_client(self, blob_name: str) -> FakeBlobClient:
@@ -65,11 +65,11 @@ def test_upload_sample_data_reads_only_top_level_pictures(
     )
 
     fake_container_client.uploaded_blobs.clear()
-    fake_container_client.created_public_access = None
+    fake_container_client.created_public_access = "unset"
 
     setup_search_service.upload_sample_data(credential=object(), private_container=None)
 
-    assert fake_container_client.created_public_access == "blob"
+    assert fake_container_client.created_public_access is None
     assert fake_container_client.uploaded_blobs == ["image1.jpg"]
 
 
@@ -90,7 +90,7 @@ def test_private_upload(monkeypatch, tmp_path):
     container.get_blob_client.return_value.exists.return_value = False
     setup_search_service.upload_sample_data(object(), private_image_container())
     service.return_value.get_container_client.assert_called_once_with("demo-images")
-    container.create_container.assert_called_once_with(public_access=None)
+    container.create_container.assert_called_once_with()
     container.get_blob_client.assert_called_once_with("shirt.jpg")
 
     container.exists.return_value = True

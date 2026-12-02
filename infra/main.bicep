@@ -51,6 +51,8 @@ param logAnalyticsName string = '' // Set in main.parameters.json
 param applicationInsightsName string = '' // Set in main.parameters.json
 
 param searchIndexName string = '' // Set in main.parameters.json
+@description('Optional private blob container for a custom image dataset')
+param imageContainerName string = '' // Set in main.parameters.json
 
 @description('Deploy both Container Apps and their hosting resources. Set to false to run the web app and MCP server locally.')
 param deployApps bool = true // Set in main.parameters.json
@@ -163,7 +165,7 @@ module storage './core/storage/storage-account.bicep' = {
     name: !empty(storageAccountName) ? storageAccountName : '${abbrs.storageStorageAccounts}${resourceToken}'
     location: empty(storageLocation) ? location : storageLocation
     tags: tags
-    allowBlobPublicAccess: true
+    allowBlobPublicAccess: false
   }
 }
 
@@ -299,6 +301,13 @@ module containerApps 'core/host/container-apps.bicep' = if (deployApps) {
   }
 }
 
+var imageContainerEnv = empty(imageContainerName) ? [] : [
+  {
+    name: 'AZURE_IMAGE_CONTAINER'
+    value: imageContainerName
+  }
+]
+
 // Container app frontend
 module aca 'aca.bicep' = if (deployApps) {
   name: 'aca'
@@ -310,7 +319,7 @@ module aca 'aca.bicep' = if (deployApps) {
     identityName: '${resourceToken}-id-aca'
     containerAppsEnvironmentName: containerApps!.outputs.environmentName
     containerRegistryName: containerApps!.outputs.registryName
-    env: [
+    env: concat([
       {name: 'AZURE_SEARCH_INDEX'
         value: searchIndexName
       }
@@ -318,10 +327,14 @@ module aca 'aca.bicep' = if (deployApps) {
         value: searchService.outputs.name
       }
       {
+        name: 'AZURE_STORAGE_ACCOUNT'
+        value: storage.outputs.name
+      }
+      {
         name: 'RUNNING_IN_PRODUCTION'
         value: 'true'
       }
-    ]
+    ], imageContainerEnv)
     exists: acaExists
   }
 }
@@ -352,7 +365,7 @@ module mcp 'aca-mcp.bicep' = if (deployApps) {
         name: 'RUNNING_IN_PRODUCTION'
         value: 'true'
       }
-    ], deployMaiImage ? [
+    ], imageContainerEnv, deployMaiImage ? [
       {
         name: 'AZURE_MAI_ENDPOINT'
         value: 'https://${maiAccountName}.services.ai.azure.com'
@@ -384,6 +397,17 @@ module mcpSearchReaderRole 'core/security/role.bicep' = if (deployApps) {
   params: {
     principalId: mcp!.outputs.identityPrincipalId
     roleDefinitionId: '1407120a-92aa-4202-b7e9-c0e197c71c8f'
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Frontend blob data reader role to serve images:
+module frontendStorageBlobReaderRole 'core/security/role.bicep' = if (deployApps) {
+  scope: storageResourceGroup
+  name: 'frontend-storage-blob-reader-role'
+  params: {
+    principalId: aca!.outputs.identityPrincipalId
+    roleDefinitionId: '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1' // Storage Blob Data Reader
     principalType: 'ServicePrincipal'
   }
 }

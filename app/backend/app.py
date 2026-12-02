@@ -6,18 +6,17 @@ import subprocess
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from azure.core.exceptions import ResourceNotFoundError
 from azure.identity import AzureDeveloperCliCredential, ManagedIdentityCredential
 from azure.search.documents.aio import SearchClient
 from azure.search.documents.models import VectorizableTextQuery
+from azure.storage.blob.aio import BlobServiceClient
 from dotenv import load_dotenv
-from image_dataset import (
-    is_dataset_image,
-    private_image_container,
-    private_image_directory,
-)
+from image_dataset import SAMPLE_CONTAINER, is_image_filename, private_image_container
 from quart import (
     Blueprint,
     Quart,
+    Response,
     abort,
     current_app,
     jsonify,
@@ -30,6 +29,8 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.DEBUG)
 
 CONFIG_SEARCH_CLIENT = "search_client"
+CONFIG_BLOB_SERVICE_CLIENT = "blob_service_client"
+CONFIG_IMAGE_CONTAINER = "image_container"
 
 bp = Blueprint("routes", __name__, static_folder="static")
 # Fix Windows registry issue with mimetypes
@@ -74,20 +75,37 @@ async def search():
     )
     response_results = []
     async for result in results:
-        url = result["metadata_storage_path"]
-        if current_app.config.get("LOCAL_IMAGE_DIRECTORY"):
-            filename = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
-            url = url_for("routes.local_image", filename=filename)
+        filename = unquote(
+            urlsplit(result["metadata_storage_path"]).path.rsplit("/", 1)[-1]
+        )
+        url = url_for("routes.image", filename=filename)
         response_results.append({"score": result["@search.score"], "url": url})
     return jsonify(response_results)
 
 
-@bp.get("/local-images/<filename>")
-async def local_image(filename: str):
-    directory = current_app.config.get("LOCAL_IMAGE_DIRECTORY")
-    if not directory or not is_dataset_image(directory / filename):
+@bp.get("/images/<filename>")
+async def image(filename: str):
+    # The app reads images with its own identity, so the container can stay private.
+    if not is_image_filename(filename):
         abort(404)
-    return await send_from_directory(directory, filename)
+    blob_service_client: BlobServiceClient = current_app.config[
+        CONFIG_BLOB_SERVICE_CLIENT
+    ]
+    blob_client = blob_service_client.get_blob_client(
+        container=current_app.config[CONFIG_IMAGE_CONTAINER], blob=filename
+    )
+    try:
+        stream = await blob_client.download_blob()
+    except ResourceNotFoundError:
+        abort(404)
+    content_type = stream.properties.content_settings.content_type
+    if not content_type or not content_type.startswith("image/"):
+        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    return Response(
+        await stream.readall(),
+        content_type=content_type,
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @bp.before_app_serving
@@ -106,6 +124,21 @@ def setup_clients():
         credential=credential,
     )
     current_app.config[CONFIG_SEARCH_CLIENT] = search_client
+    blob_account_url = os.getenv("AZURE_STORAGE_ACCOUNT_BLOB_URL") or (
+        f"https://{os.environ['AZURE_STORAGE_ACCOUNT']}.blob.core.windows.net"
+    )
+    current_app.config[CONFIG_BLOB_SERVICE_CLIENT] = BlobServiceClient(
+        account_url=blob_account_url, credential=credential
+    )
+    current_app.config[CONFIG_IMAGE_CONTAINER] = (
+        private_image_container() or SAMPLE_CONTAINER
+    )
+
+
+@bp.after_app_serving
+async def close_clients():
+    await current_app.config[CONFIG_SEARCH_CLIENT].close()
+    await current_app.config[CONFIG_BLOB_SERVICE_CLIENT].close()
 
 
 def load_azd_env():
@@ -142,7 +175,5 @@ def create_app():
 
     if not os.getenv("RUNNING_IN_PRODUCTION"):
         load_azd_env()
-        if private_image_container():
-            app.config["LOCAL_IMAGE_DIRECTORY"] = private_image_directory()
 
     return app

@@ -281,7 +281,9 @@ async def test_generate_image_calls_generations_without_references(
         assert "imageData" not in result.structured_content
         assert result.meta == {
             "imageData": [
-                base64.b64encode(mcp_server.prepare_generated_image(output_png)[0]).decode()
+                base64.b64encode(
+                    mcp_server.prepare_generated_image(output_png)[0]
+                ).decode()
             ]
         }
     else:

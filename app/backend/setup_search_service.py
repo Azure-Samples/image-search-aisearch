@@ -158,9 +158,7 @@ def upload_sample_data(credential, private_container: str | None) -> None:
             f"Sample data directory not found: {sample_data_directory}"
         )
     if not container_client.exists():
-        container_client.create_container(
-            public_access=None if private_container else "blob"
-        )
+        container_client.create_container()
     elif (
         private_container and container_client.get_container_properties().public_access
     ):

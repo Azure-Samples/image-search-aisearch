@@ -30,10 +30,13 @@ def private_image_directory() -> Path:
     return Path(value)
 
 
-def is_dataset_image(path: Path) -> bool:
+def is_image_filename(name: str) -> bool:
     return (
-        not path.name.startswith(".")
-        and path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".gif"}
-        and not path.is_symlink()
-        and path.is_file()
+        not name.startswith(".")
+        and "/" not in name
+        and Path(name).suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".gif"}
     )
+
+
+def is_dataset_image(path: Path) -> bool:
+    return is_image_filename(path.name) and not path.is_symlink() and path.is_file()

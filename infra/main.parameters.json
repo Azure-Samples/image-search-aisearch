@@ -23,6 +23,9 @@
     "searchIndexName": {
       "value": "${AZURE_SEARCH_INDEX=image-embedding-index}"
     },
+    "imageContainerName": {
+      "value": "${AZURE_IMAGE_CONTAINER=}"
+    },
     "searchServiceResourceGroupName": {
       "value": "${AZURE_SEARCH_SERVICE_RESOURCE_GROUP}"
     },

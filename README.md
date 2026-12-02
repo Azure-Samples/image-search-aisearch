@@ -66,6 +66,15 @@ To reduce costs, you can switch to free SKUs for various services, but those SKU
 ⚠️ To avoid unnecessary costs, remember to take down your app if it's no longer in use,
 either by deleting the resource group in the Portal or running `azd down`.
 
+### Security guidelines
+
+The deployed apps use [managed identity](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview) to access Azure AI Search, Blob Storage, and the MAI model. Images are stored in private blob containers, and both apps read them with their own identities.
+
+The web app and MCP server do **not** authenticate users, so anyone with their URLs can search and view the indexed images. You may want to consider additional security measures, such as:
+
+* Requiring sign-in with Azure Container Apps [built-in authentication](https://learn.microsoft.com/azure/container-apps/authentication) for the web app, and [MCP authorization](https://gofastmcp.com/servers/auth/authentication) for the MCP server.
+* Protecting the Azure Container Apps instances with a [firewall](https://learn.microsoft.com/azure/container-apps/waf-app-gateway) and/or [Virtual Network](https://learn.microsoft.com/azure/container-apps/networking?tabs=workload-profiles-env%2Cazure-cli).
+
 ### Project setup
 
 #### Local environment
@@ -181,7 +190,7 @@ To add new images to the search index after the initial deployment:
 
   The script skips blobs that already exist, so only new files will be uploaded. The indexer will then vectorize and index the new images.
 
-### Switch the local demo to a private dataset
+### Use your own images
 
 You can keep the sample index and use a second index on the **same** Search service. In an azd environment with the existing deployment's Search, Storage, Vision, and OpenAI settings, set:
 
@@ -192,11 +201,13 @@ azd env set IMAGE_SOURCE_DIRECTORY "/absolute/path/to/photos"
 python app/backend/setup_search_service.py
 ```
 
-Choose **unused** index and container names for a new dataset. Setup uploads only top-level JPEG, PNG, GIF, or WebP files to the private container, refuses a public container, and creates a separate data source, skillset, and indexer prefixed with `<index>-images-`. No `azd up` or new Azure service is needed. Indexing uses the existing AI services and incurs usage charges.
+Choose **unused** index and container names for a new dataset. Setup uploads only top-level JPEG, PNG, GIF, or WebP files from `IMAGE_SOURCE_DIRECTORY` to the private container, refuses a public container, and creates a separate data source, skillset, and indexer prefixed with `<index>-images-`. Indexing uses the existing AI services and incurs usage charges.
 
-Restart both local endpoints after selecting an environment. The local web app serves the matching photos from `IMAGE_SOURCE_DIRECTORY` (keep that folder in place); MCP reads from the private blob container. The local startup commands above bind both endpoints to loopback for a private dataset. Neither demo endpoint authenticates callers.
+Restart the local endpoints to use the new dataset. Both read the images from the blob container. The local MCP server binds to loopback for a custom dataset.
 
-To switch back, select the original azd environment and restart both endpoints. If you changed the original environment instead, restore its previous `AZURE_SEARCH_INDEX` and unset `AZURE_IMAGE_CONTAINER` and `IMAGE_SOURCE_DIRECTORY`. Do **not** run `azd down` to remove a dataset: it shares the backing resources with the original demo.
+To point the deployed apps at the dataset, set these values in the azd environment used for the deployment and run `azd up`. Review the [security guidelines](#security-guidelines) first, since the deployed apps don't authenticate users.
+
+To switch back, select the original azd environment, or restore its previous `AZURE_SEARCH_INDEX` and unset `AZURE_IMAGE_CONTAINER` and `IMAGE_SOURCE_DIRECTORY` if you changed it. Then restart the local endpoints, and run `azd up` if you deployed the dataset. Do **not** run `azd down` to remove a dataset: it shares the backing resources with the original demo.
 
 ## Clean up
 
