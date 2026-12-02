@@ -27,10 +27,6 @@ The web application provides a simple search box and a gallery of matching resul
 
 The MCP server is built with Python/FastMCP 4, and includes tools that can be used by any MCP client, such as VS Code GitHub Copilot.
 
-The same endpoint supports MCP `2026-07-28` (sessionless requests with version and client capabilities in `_meta`, plus optional `server/discover`) and earlier clients using the `initialize` handshake. Upgrading the server does not force clients to use the newer protocol. MCP Apps support is checked for each tool call using the capabilities supplied in the modern request or the legacy session.
-
-HTTP requests return JSON rather than SSE responses so full-size inline images are not constrained by clients' SSE event-size limits. This sample does not stream tool progress.
-
 The `image_search` tool attaches a thumbnail for each match to the tool result, so the agent can inspect the images directly in chat:
 
 ![Screenshot of GitHub Copilot searching the MCP server](screenshot_copilot_search.png)
