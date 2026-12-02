@@ -162,9 +162,9 @@ async def test_generate_image_uses_declared_client_capabilities(
     ) as client:
         result = await client.call_tool("generate_image", {"prompt": "A blue jacket"})
 
-    assert [block.type for block in result.content] == [
-        "text" if supports_apps else "image"
-    ]
+    assert [block.type for block in result.content] == (
+        ["text", "image"] if supports_apps else ["image"]
+    )
     assert "imageData" not in result.structured_content
     assert ("imageData" in (result.meta or {})) == supports_apps
     assert result.structured_content["output_size"] == {"width": 80, "height": 60}
@@ -225,9 +225,9 @@ async def test_modern_http_capabilities_are_request_scoped(monkeypatch):
             assert response.status_code == 200
             assert "mcp-session-id" not in response.headers
             result = response.json()["result"]
-            assert [block["type"] for block in result["content"]] == [
-                "text" if supports_apps else "image"
-            ]
+            assert [block["type"] for block in result["content"]] == (
+                ["text", "image"] if supports_apps else ["image"]
+            )
             assert "imageData" not in result["structuredContent"]
             assert ("imageData" in result.get("_meta", {})) == supports_apps
 
@@ -277,7 +277,9 @@ async def test_generate_image_calls_generations_without_references(
     assert result.structured_content["usage"] == {"num_output_tokens": 10}
     assert checked_extensions == [mcp_server.UI_EXTENSION_ID]
     if supports_apps:
-        assert [block.type for block in result.content] == ["text"]
+        assert [block.type for block in result.content] == ["text", "image"]
+        thumbnail = base64.b64decode(result.content[1].data)
+        assert Image.open(io.BytesIO(thumbnail)).size == (256, 192)
         assert "imageData" not in result.structured_content
         assert result.meta == {
             "imageData": [

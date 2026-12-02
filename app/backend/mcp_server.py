@@ -328,8 +328,9 @@ async def generate_image(
     in a new setting", or "combine these two". Find the images with image_search
     first, then pass their filenames as reference_images so the real subjects are
     reproduced rather than described. Without references, generates from the
-    prompt alone. Apps-capable clients receive the image in _meta for
-    the viewer; other clients receive it inline. Nothing is saved.
+    prompt alone. Apps-capable clients receive a thumbnail for the model and the
+    full image in _meta for the viewer; other clients receive it inline.
+    Nothing is saved.
     """
     if not prompt or not prompt.strip():
         raise ValueError("Provide a non-empty prompt.")
@@ -415,11 +416,16 @@ async def generate_image(
         "usage": result.get("usage", {}),
     }
     if ctx and ctx.client_supports_extension(UI_EXTENSION_ID):
-        # The App View renders the PNG, so content stays text-only to avoid a duplicate render.
-        # The base64 goes in _meta, not structuredContent: some hosts (like VS Code) forward
-        # structuredContent to the model, where megabytes of base64 waste context.
+        # The App View renders the full-size PNG; content carries a thumbnail so the
+        # model can see the result, like image_search. The base64 goes in _meta, not
+        # structuredContent: some hosts (like VS Code) forward structuredContent to the
+        # model, where megabytes of base64 waste context.
+        thumbnail = resize_image_bytes(inline_image, "png")
         return ToolResult(
-            content="Image generated successfully.",
+            content=[
+                "Image generated successfully. The thumbnail is a preview; the viewer shows the full-size image.",
+                Image(data=thumbnail, format="png"),
+            ],
             structured_content=structured_content,
             meta={"imageData": [base64.b64encode(inline_image).decode("ascii")]},
         )
