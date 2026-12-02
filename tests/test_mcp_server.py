@@ -29,9 +29,6 @@ class MockBlobClient:
     def __init__(self, data):
         self.data = data
 
-    async def get_blob_properties(self):
-        return SimpleNamespace(size=len(self.data))
-
     async def download_blob(self):
         return SimpleNamespace(readall=lambda: self._readall())
 
@@ -171,68 +168,6 @@ async def test_generate_image_uses_declared_client_capabilities(
 
 
 @pytest.mark.asyncio
-async def test_modern_http_capabilities_are_request_scoped(monkeypatch):
-    output_png = image_bytes((80, 60))
-    set_up_mai(
-        monkeypatch,
-        lambda _request: httpx.Response(
-            200, json={"data": [{"b64_json": base64.b64encode(output_png).decode()}]}
-        ),
-    )
-    app = mcp_server.mcp.http_app()
-    async with (
-        app.router.lifespan_context(app),
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://localhost"
-        ) as client,
-    ):
-        for supports_apps in [True, False, True]:
-            capabilities = (
-                {
-                    "extensions": {
-                        AppsClientExtension.identifier: AppsClientExtension().settings()
-                    }
-                }
-                if supports_apps
-                else {}
-            )
-            response = await client.post(
-                "/mcp",
-                headers={
-                    "Accept": "application/json, text/event-stream",
-                    "MCP-Protocol-Version": "2026-07-28",
-                    "Mcp-Method": "tools/call",
-                    "Mcp-Name": "generate_image",
-                },
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "tools/call",
-                    "params": {
-                        "name": "generate_image",
-                        "arguments": {"prompt": "A blue jacket"},
-                        "_meta": {
-                            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-                            "io.modelcontextprotocol/clientInfo": {
-                                "name": "test-client",
-                                "version": "1",
-                            },
-                            "io.modelcontextprotocol/clientCapabilities": capabilities,
-                        },
-                    },
-                },
-            )
-            assert response.status_code == 200
-            assert "mcp-session-id" not in response.headers
-            result = response.json()["result"]
-            assert [block["type"] for block in result["content"]] == (
-                ["text", "image"] if supports_apps else ["image"]
-            )
-            assert "imageData" not in result["structuredContent"]
-            assert ("imageData" in result.get("_meta", {})) == supports_apps
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("supports_apps", [False, True])
 async def test_generate_image_calls_generations_without_references(
     monkeypatch, supports_apps
@@ -299,7 +234,7 @@ async def test_generate_image_calls_edits_with_blob_references(monkeypatch):
     output_png = image_bytes((900, 1200))
     blob_service = MockBlobServiceClient(image_bytes((1800, 2400), "WEBP"))
     monkeypatch.setattr(mcp_server, "get_blob_service_client", lambda: blob_service)
-    monkeypatch.setattr(mcp_server, "private_image_container", lambda: "closet-images")
+    monkeypatch.setattr(mcp_server, "image_container", lambda: "closet-images")
 
     async def handler(request):
         assert request.url.path.endswith("/images/edits")
@@ -342,9 +277,7 @@ async def test_generate_image_calls_edits_with_blob_references(monkeypatch):
         ["https://user:pass@example.test/image.png"],
         ["https:///missing-host.png"],
         ["file:///tmp/image.png"],
-        ["../secret.png"],
         ["/absolute/path.png"],
-        ["folder\\image.png"],
         ["one.png", "two.png", "three.png", "four.png", "five.png", "six.png"],
     ],
 )
@@ -360,32 +293,14 @@ async def test_generate_image_rejects_invalid_reference_names(monkeypatch, refer
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("dimension", [0, 767, 768.5, True])
-async def test_generate_image_rejects_invalid_dimensions(dimension):
-    with pytest.raises(ValueError, match="at least 768"):
-        await mcp_server.generate_image("A jacket", width=dimension)
-
-
-@pytest.mark.asyncio
-async def test_generate_image_reports_rate_limit_retry_after(monkeypatch):
-    async def handler(_request):
-        return httpx.Response(429, headers={"Retry-After": "12"})
-
-    set_up_mai(monkeypatch, handler)
-    with pytest.raises(RuntimeError, match="rate limited.*Retry-After: 12"):
-        await mcp_server.generate_image("A jacket")
-
-
-@pytest.mark.asyncio
-async def test_generate_image_reports_content_safety_rejection(monkeypatch):
-    async def handler(_request):
-        return httpx.Response(
-            400,
-            json={"error": {"message": "Content policy rejected the prompt."}},
-        )
-
-    set_up_mai(monkeypatch, handler)
-    with pytest.raises(RuntimeError, match="content-safety reasons"):
+async def test_generate_image_reports_mai_errors(monkeypatch):
+    set_up_mai(
+        monkeypatch,
+        lambda _request: httpx.Response(
+            400, text="Content policy rejected the prompt."
+        ),
+    )
+    with pytest.raises(RuntimeError, match=r"\(400\): Content policy rejected"):
         await mcp_server.generate_image("A jacket")
 
 

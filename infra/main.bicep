@@ -79,11 +79,6 @@ param maiServiceName string = '' // Set in main.parameters.json
 @description('Location of the MAI account. Pick a region where the MAI image model is available, such as westcentralus.')
 param maiLocation string = 'westcentralus' // Set in main.parameters.json
 param maiResourceGroupName string = '' // Set in main.parameters.json
-param maiSkuName string = 'S0' // Set in main.parameters.json
-param maiImageModelName string = 'MAI-Image-2.7' // Set in main.parameters.json
-param maiImageDeploymentName string = 'MAI-Image-2.7' // Set in main.parameters.json
-param maiImageModelVersion string = '2026-11-02' // Set in main.parameters.json
-param maiImageDeploymentSkuName string = 'GlobalStandard' // Set in main.parameters.json
 param maiImageDeploymentCapacity int = 1 // Set in main.parameters.json
 
 @description('Whether the deployment is running on GitHub Actions')
@@ -136,6 +131,7 @@ resource maiResourceGroup 'Microsoft.Resources/resourceGroups@2022-09-01' existi
   name: !empty(maiResourceGroupName) ? maiResourceGroupName : resourceGroup.name
 }
 
+var maiImageDeploymentName = 'MAI-Image-2.7'
 var maiAccountName = !empty(maiServiceName) ? maiServiceName : '${abbrs.cognitiveServicesAccounts}mai${resourceToken}'
 
 module searchService 'core/search/search-services.bicep' = {
@@ -255,17 +251,17 @@ module mai 'br/public:avm/res/cognitive-services/account:0.14.0' = if (deployMai
       defaultAction: 'Allow'
     }
     disableLocalAuth: true
-    sku: maiSkuName
+    sku: 'S0'
     deployments: [
       {
         name: maiImageDeploymentName
         model: {
           format: 'Microsoft'
-          name: maiImageModelName
-          version: maiImageModelVersion
+          name: 'MAI-Image-2.7'
+          version: '2026-11-02'
         }
         sku: {
-          name: maiImageDeploymentSkuName
+          name: 'GlobalStandard'
           capacity: maiImageDeploymentCapacity
         }
       }

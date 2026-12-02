@@ -5,20 +5,12 @@ SAMPLE_CONTAINER = "image-embedding-sample-data"
 
 
 def private_image_container() -> str | None:
-    container = os.getenv("AZURE_IMAGE_CONTAINER")
-    if container:
-        if (
-            container == SAMPLE_CONTAINER
-            or os.environ["AZURE_SEARCH_INDEX"] == "image-embedding-index"
-        ):
-            raise ValueError(
-                "A private dataset needs its own container and search index."
-            )
-    elif os.getenv("IMAGE_SOURCE_DIRECTORY"):
-        raise ValueError(
-            "Set AZURE_IMAGE_CONTAINER before using IMAGE_SOURCE_DIRECTORY."
-        )
-    return container
+    """Return the private dataset's container, or None when using the sample data."""
+    return os.getenv("AZURE_IMAGE_CONTAINER") or None
+
+
+def image_container() -> str:
+    return private_image_container() or SAMPLE_CONTAINER
 
 
 def private_image_directory() -> Path:

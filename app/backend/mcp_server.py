@@ -21,7 +21,7 @@ from fastmcp.apps.config import UI_EXTENSION_ID
 from fastmcp.server.lifespan import lifespan
 from fastmcp.tools import ToolResult
 from fastmcp.utilities.types import Image
-from image_dataset import SAMPLE_CONTAINER, private_image_container
+from image_dataset import image_container
 from PIL import Image as PILImage
 
 logger = logging.getLogger(__name__)
@@ -65,7 +65,6 @@ ALLOWED_IMAGE_MIME_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"
 _image_viewer_html_path = Path(__file__).with_name("image-viewer.html")
 MAI_TOKEN_SCOPE = "https://cognitiveservices.azure.com/.default"
 MAX_REFERENCE_IMAGES = 5
-MAX_REFERENCE_BYTES = 25 * 1024 * 1024
 MAX_INLINE_IMAGE_EDGE = 1024
 
 
@@ -173,7 +172,7 @@ def get_blob_reference_from_url(url: str) -> tuple[str, str]:
 
     path_parts = normalized_path.split("/", maxsplit=1)
     if len(path_parts) == 1:
-        return private_image_container() or SAMPLE_CONTAINER, path_parts[0]
+        return image_container(), path_parts[0]
     return path_parts[0], path_parts[1]
 
 
@@ -204,8 +203,6 @@ def prepare_reference_image(data: bytes, filename: str) -> bytes:
     """Convert a reference image to a bounded JPEG accepted by the MAI edits API."""
     try:
         with PILImage.open(io.BytesIO(data)) as img:
-            if img.width * img.height > 100_000_000:
-                raise ValueError(f"Reference image '{filename}' is too large.")
             img = img.convert("RGB")
             img.thumbnail((MAX_INLINE_IMAGE_EDGE, MAX_INLINE_IMAGE_EDGE))
             out = io.BytesIO()
@@ -236,15 +233,7 @@ def validate_references(reference_images: list[str] | None) -> list[str]:
         raise ValueError(f"Provide at most {MAX_REFERENCE_IMAGES} reference images.")
 
     for name in reference_images:
-        if (
-            not name
-            or name != name.strip()
-            or not name.isprintable()
-            or "\\" in name
-            or name.startswith("/")
-            or ".." in name.split("/")
-            or urlparse(name).scheme
-        ):
+        if not name or name.startswith("/") or urlparse(name).scheme:
             raise ValueError(
                 "Use a collection filename from image_search, not a URL or absolute path."
             )
@@ -255,29 +244,12 @@ def _create_http_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=300)
 
 
-def _mai_error_message(response: httpx.Response) -> str:
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text[:1000]
-    error = body.get("error", body) if isinstance(body, dict) else body
-    if isinstance(error, dict):
-        message = error.get("message") or error.get("code")
-        return str(message)[:1000] if message else json.dumps(error)[:1000]
-    return str(error)[:1000]
-
-
 async def _fetch_blob_reference(filename: str) -> bytes:
-    container_name = private_image_container() or SAMPLE_CONTAINER
+    container_name = image_container()
     blob_client = get_blob_service_client().get_blob_client(
         container=container_name, blob=filename
     )
     try:
-        properties = await blob_client.get_blob_properties()
-        if properties.size > MAX_REFERENCE_BYTES:
-            raise ValueError(
-                f"Reference image '{filename}' exceeds the 25 MB size limit."
-            )
         stream = await blob_client.download_blob()
         return cast(bytes, await stream.readall())
     except ResourceNotFoundError as exc:
@@ -334,9 +306,6 @@ async def generate_image(
     """
     if not prompt or not prompt.strip():
         raise ValueError("Provide a non-empty prompt.")
-    for label, dimension in (("width", width), ("height", height)):
-        if dimension is not None and (type(dimension) is not int or dimension < 768):
-            raise ValueError(f"{label} must be an integer of at least 768.")
     sources = validate_references(reference_images)
 
     ensure_env_loaded()
@@ -385,20 +354,9 @@ async def generate_image(
     finally:
         await client.aclose()
 
-    if response.status_code == 429:
-        retry_after = response.headers.get("Retry-After")
-        suffix = f" Retry-After: {retry_after}." if retry_after else ""
-        raise RuntimeError(f"MAI image generation is rate limited.{suffix}")
     if not response.is_success:
-        message = _mai_error_message(response)
-        if response.status_code == 400 and any(
-            word in message.lower() for word in ("safety", "policy", "content_filter")
-        ):
-            raise RuntimeError(
-                f"MAI rejected the request for content-safety reasons: {message}"
-            )
         raise RuntimeError(
-            f"MAI image request failed ({response.status_code}): {message}"
+            f"MAI image request failed ({response.status_code}): {response.text[:1000]}"
         )
 
     try:
@@ -476,7 +434,7 @@ async def display_image_files(
         )
 
     blob_service_client = get_blob_service_client()
-    container_name = private_image_container() or SAMPLE_CONTAINER
+    container_name = image_container()
 
     image_data: list[str] = []
     image_results: list[dict[str, str | int]] = []
@@ -601,11 +559,9 @@ async def image_search(
 
 
 if __name__ == "__main__":
-    ensure_env_loaded()
-    local_private = not os.getenv("RUNNING_IN_PRODUCTION") and private_image_container()
     mcp.run(
         transport="http",
-        host="127.0.0.1" if local_private else "0.0.0.0",
+        host="0.0.0.0" if os.getenv("RUNNING_IN_PRODUCTION") else "127.0.0.1",
         port=8001,
         # Full-size images can exceed clients' default SSE event-size limits.
         json_response=True,

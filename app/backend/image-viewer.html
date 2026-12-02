@@ -344,10 +344,9 @@
                     throw new Error(textFromContent(result.content) || "The image tool reported an error.");
                 }
                 const outputData = result._meta?.imageData?.[0];
-                const output = (result.content || []).find((block) => block.type === "image");
-                if (!outputData && !output?.data) throw new Error("The image tool returned no image.");
+                if (!outputData) throw new Error("The image tool returned no image.");
                 const image = document.createElement("img");
-                image.src = `data:${output?.mimeType || "image/png"};base64,${outputData || output.data}`;
+                image.src = `data:image/png;base64,${outputData}`;
                 image.alt = "Generated collage";
                 generatedImage.replaceChildren(image);
                 generated.hidden = false;

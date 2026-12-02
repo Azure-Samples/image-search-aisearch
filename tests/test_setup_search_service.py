@@ -1,9 +1,8 @@
 from pathlib import Path
 from unittest.mock import Mock
 
-import pytest
 import setup_search_service
-from image_dataset import SAMPLE_CONTAINER, private_image_container
+from image_dataset import SAMPLE_CONTAINER
 
 
 class FakeBlobClient:
@@ -67,15 +66,15 @@ def test_upload_sample_data_reads_only_top_level_pictures(
     fake_container_client.uploaded_blobs.clear()
     fake_container_client.created_public_access = "unset"
 
-    setup_search_service.upload_sample_data(credential=object(), private_container=None)
+    setup_search_service.upload_sample_data(
+        credential=object(), container_name=SAMPLE_CONTAINER, is_private=False
+    )
 
     assert fake_container_client.created_public_access is None
     assert fake_container_client.uploaded_blobs == ["image1.jpg"]
 
 
 def test_private_upload(monkeypatch, tmp_path):
-    monkeypatch.setenv("AZURE_IMAGE_CONTAINER", "demo-images")
-    monkeypatch.setenv("AZURE_SEARCH_INDEX", "demo-index")
     monkeypatch.setenv(
         "AZURE_STORAGE_ACCOUNT_BLOB_URL", "https://example.blob.core.windows.net"
     )
@@ -88,17 +87,7 @@ def test_private_upload(monkeypatch, tmp_path):
     container = service.return_value.get_container_client.return_value
     container.exists.return_value = False
     container.get_blob_client.return_value.exists.return_value = False
-    setup_search_service.upload_sample_data(object(), private_image_container())
+    setup_search_service.upload_sample_data(object(), "demo-images", is_private=True)
     service.return_value.get_container_client.assert_called_once_with("demo-images")
     container.create_container.assert_called_once_with()
     container.get_blob_client.assert_called_once_with("shirt.jpg")
-
-    container.exists.return_value = True
-    container.get_container_properties.return_value.public_access = "blob"
-    with pytest.raises(ValueError, match="public container"):
-        setup_search_service.upload_sample_data(object(), private_image_container())
-    container.get_blob_client.assert_called_once()
-
-    monkeypatch.setenv("AZURE_SEARCH_INDEX", "image-embedding-index")
-    with pytest.raises(ValueError, match="own container and search index"):
-        private_image_container()

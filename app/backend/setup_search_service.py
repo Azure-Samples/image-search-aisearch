@@ -43,7 +43,7 @@ from azure.search.documents.indexes.models import (
 from azure.storage.blob import BlobServiceClient
 from dotenv import load_dotenv
 from image_dataset import (
-    SAMPLE_CONTAINER,
+    image_container,
     is_dataset_image,
     private_image_container,
     private_image_directory,
@@ -58,7 +58,7 @@ def main():
     search_service_name = os.environ["AZURE_SEARCH_SERVICE"]
     search_index_name = os.environ["AZURE_SEARCH_INDEX"]
     private_container = private_image_container()
-    container_name = private_container or SAMPLE_CONTAINER
+    container_name = image_container()
     prefix = f"{search_index_name}-images" if private_container else "image-embedding"
     datasource_name = f"{prefix}-datasource"
     indexer_name = f"{prefix}-indexer"
@@ -75,7 +75,7 @@ def main():
     )
 
     print("Uploading sample data...")
-    upload_sample_data(credential, private_container)
+    upload_sample_data(credential, container_name, private_container is not None)
 
     print(f"Create or update sample index {search_index_name}...")
     create_or_update_sample_index(
@@ -141,17 +141,15 @@ def get_blob_connection_string(credential) -> str:
     return f"DefaultEndpointsProtocol=https;AccountName={storage_account_name};AccountKey={storage_account_keys.keys[0].value};EndpointSuffix=core.windows.net"
 
 
-def upload_sample_data(credential, private_container: str | None) -> None:
+def upload_sample_data(credential, container_name: str, is_private: bool) -> None:
     # Connect to Blob Storage
     account_url = os.environ["AZURE_STORAGE_ACCOUNT_BLOB_URL"]
     blob_service_client = BlobServiceClient(
         account_url=account_url, credential=credential
     )
-    container_client = blob_service_client.get_container_client(
-        private_container or SAMPLE_CONTAINER
-    )
+    container_client = blob_service_client.get_container_client(container_name)
     sample_data_directory = (
-        private_image_directory() if private_container else Path.cwd() / "pictures"
+        private_image_directory() if is_private else Path.cwd() / "pictures"
     )
     if not sample_data_directory.is_dir():
         raise FileNotFoundError(
@@ -159,17 +157,9 @@ def upload_sample_data(credential, private_container: str | None) -> None:
         )
     if not container_client.exists():
         container_client.create_container()
-    elif (
-        private_container and container_client.get_container_properties().public_access
-    ):
-        raise ValueError(
-            f"Refusing to upload private images to public container {private_container}."
-        )
 
     for file_path in sorted(sample_data_directory.iterdir()):
-        if not file_path.is_file() or (
-            private_container and not is_dataset_image(file_path)
-        ):
+        if not file_path.is_file() or (is_private and not is_dataset_image(file_path)):
             continue
 
         blob_name = file_path.name

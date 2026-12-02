@@ -12,7 +12,7 @@ from azure.search.documents.aio import SearchClient
 from azure.search.documents.models import VectorizableTextQuery
 from azure.storage.blob.aio import BlobServiceClient
 from dotenv import load_dotenv
-from image_dataset import SAMPLE_CONTAINER, is_image_filename, private_image_container
+from image_dataset import image_container, is_image_filename
 from quart import (
     Blueprint,
     Quart,
@@ -130,9 +130,7 @@ def setup_clients():
     current_app.config[CONFIG_BLOB_SERVICE_CLIENT] = BlobServiceClient(
         account_url=blob_account_url, credential=credential
     )
-    current_app.config[CONFIG_IMAGE_CONTAINER] = (
-        private_image_container() or SAMPLE_CONTAINER
-    )
+    current_app.config[CONFIG_IMAGE_CONTAINER] = image_container()
 
 
 @bp.after_app_serving
