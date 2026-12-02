@@ -47,3 +47,17 @@ Tips:
 
 - The error `Could not execute skill because the Web Api request failed` usually means the chat model used by the image verbalization skill returned a 429 rate-limit error. Its details include the failing blob, such as `Picture699.jpg`. If it keeps happening, raise the chat deployment's capacity.
 - To reprocess every image, call `/indexers/image-embedding-indexer/reset` and then `/run`. A reset incurs the model costs for all images again.
+
+## Testing the MAI-Image-2.7 deployment directly
+
+When `DEPLOY_MAI_IMAGE` is enabled, provisioning sets `AZURE_MAI_ENDPOINT` and `AZURE_MAI_IMAGE_DEPLOYMENT` in the azd environment. To check the deployment without the MCP server, call the generations API with the deployment name as `model`. The response contains a base64-encoded PNG:
+
+```bash
+eval "$(azd env get-values | grep -E '^AZURE_MAI_(ENDPOINT|IMAGE_DEPLOYMENT)=')"
+az rest --method post --resource https://cognitiveservices.azure.com \
+  --url "${AZURE_MAI_ENDPOINT%/}/mai/v1/images/generations" \
+  --body "{\"model\": \"$AZURE_MAI_IMAGE_DEPLOYMENT\", \"prompt\": \"A red bicycle\"}" \
+  --query "data[0].b64_json" -o tsv | base64 -d > mai-test.png
+```
+
+Each call is billed as a generated image.

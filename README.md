@@ -109,8 +109,6 @@ This creates a separate Foundry account with the model deployment and gives your
 
 The model runs in `westcentralus` by default. It's also available in `westeurope`, `southindia` and `uaenorth`. To use one of those regions, run `azd env set AZURE_MAI_LOCATION <region>` before provisioning.
 
-After provisioning, `azd env get-values` includes `AZURE_MAI_ENDPOINT` and `AZURE_MAI_IMAGE_DEPLOYMENT`. To test it, send a request to `$AZURE_MAI_ENDPOINT/mai/v1/images/generations` with the deployment name as `model`. The response contains a base64-encoded PNG.
-
 The tool accepts `prompt`, optional `reference_images` (blob names from `image_search`), optional `width` and `height` (each at least 768), and `transparent_background`. With no references it uses the generations API; with references it uses the edits API. Generated images are returned inline and are not persisted.
 
 ## How the indexer works
