@@ -35,9 +35,7 @@ The `display_image_files` tool renders selected images in an interactive carouse
 
 ![GitHub Copilot displaying selected images in an MCP app carousel](screenshot_copilot_app.png)
 
-When MAI-Image-2.7 is enabled, `generate_image` creates an image from a prompt. Its optional `reference_images` list accepts up to five filenames from `image_search`, for example `["landscapes/lake.jpg", "landscapes/sunset.png"]`. Each reference must be a blob in the configured collection and no larger than 25 MB. Image URLs are not supported.
-
-For clients that advertise MCP Apps support, `generate_image` shows the result in a compact viewer with the prompt and reference names; the PNG is sent in the result's `_meta` for UI rendering so it isn't also rendered as a standalone image or forwarded to the model. Other clients receive the inline PNG. Nothing is saved or indexed.
+When [MAI-Image-2.7 is deployed](#optional-deploy-mai-image-27), the `generate_image` tool creates new images from a prompt, optionally using up to five `image_search` results as reference images.
 
 This project uses the sample nature data set from [Vision Studio](https://learn.microsoft.com/azure/ai-services/computer-vision/overview-vision-studio).
 
