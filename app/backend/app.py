@@ -75,6 +75,8 @@ async def search():
     )
     response_results = []
     async for result in results:
+        # The indexed blob URL isn't readable by browsers because the container is private,
+        # so link to the /images proxy route using the blob name.
         filename = unquote(
             urlsplit(result["metadata_storage_path"]).path.rsplit("/", 1)[-1]
         )
