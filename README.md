@@ -31,7 +31,7 @@ The `image_search` tool attaches a thumbnail for each match to the tool result, 
 
 ![Screenshot of GitHub Copilot searching the MCP server](screenshot_copilot_search.png)
 
-The `display_image_files` tool renders selected images in an interactive carousel using MCP apps. It sends the full-size images to the app in the result's `_meta` and returns only a text summary to the chat, so hosts don't show the images a second time. Clients without MCP Apps support see just that text; use `image_search` thumbnails there.
+The `display_image_files` tool renders selected images in an interactive carousel using MCP apps.
 
 ![GitHub Copilot displaying selected images in an MCP app carousel](screenshot_copilot_app.png)
 
