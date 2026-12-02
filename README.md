@@ -109,8 +109,6 @@ This creates a separate Foundry account with the model deployment and gives your
 
 The model runs in `westcentralus` by default. It's also available in `westeurope`, `southindia` and `uaenorth`. To use one of those regions, run `azd env set AZURE_MAI_LOCATION <region>` before provisioning.
 
-The tool accepts `prompt`, optional `reference_images` (blob names from `image_search`), optional `width` and `height` (each at least 768), and `transparent_background`. With no references it uses the generations API; with references it uses the edits API. Generated images are returned inline and are not persisted.
-
 ## How the indexer works
 
 When `setup_search_service.py` runs (automatically during `azd up`, or manually), it sets up an Azure AI Search indexing pipeline:
