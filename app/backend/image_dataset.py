@@ -3,7 +3,6 @@ from pathlib import Path
 
 DEFAULT_CONTAINER = "image-embedding-sample-data"
 DEFAULT_SOURCE_DIRECTORY = Path(__file__).resolve().parents[2] / "pictures"
-DEFAULT_INDEX = "image-embedding-index"
 
 
 def image_container() -> str:
@@ -16,17 +15,7 @@ def image_source_directory() -> Path:
 
 
 def search_resource_names(index_name: str) -> tuple[str, str, str]:
-    """Return the data source, skillset and indexer names for an index."""
-    if index_name == DEFAULT_INDEX:
-        # Existing deployments created these names before other indexes were supported.
-        # Keeping them lets setup update those resources instead of duplicating them.
-        return (
-            "image-embedding-datasource",
-            "image-vision-vectorize-skillset",
-            "image-embedding-indexer",
-        )
-    prefix = f"{index_name}-images"
-    return f"{prefix}-datasource", f"{prefix}-skillset", f"{prefix}-indexer"
+    return f"{index_name}-datasource", f"{index_name}-skillset", f"{index_name}-indexer"
 
 
 def is_image_filename(name: str) -> bool:

@@ -2,22 +2,22 @@
 
 ## Checking indexer status
 
-`app/backend/setup_search_service.py` creates the data source, skillset (`image-vision-vectorize-skillset`), index and indexer (`image-embedding-indexer`), but it doesn't report progress. To check progress, call the Azure AI Search REST API with `az rest`. You need to be signed in with an identity that has a Search data-plane role on the service.
+`app/backend/setup_search_service.py` creates the index plus a data source, skillset and indexer named after it (`${AZURE_SEARCH_INDEX}-datasource`, `-skillset` and `-indexer`), but it doesn't report progress. To check progress, call the Azure AI Search REST API with `az rest`. You need to be signed in with an identity that has a Search data-plane role on the service.
 
 Load the resource names from the azd environment:
 
-The commands below show the default nature dataset. If `AZURE_SEARCH_INDEX` isn't `image-embedding-index`, use `${AZURE_SEARCH_INDEX}-images-indexer` instead of `image-embedding-indexer` in **all** status, run, and reset calls. If `AZURE_IMAGE_CONTAINER` is set, use its value instead of `image-embedding-sample-data`.
-
 ```bash
-eval "$(azd env get-values | grep -E '^AZURE_(SEARCH_SERVICE|SEARCH_INDEX|STORAGE_ACCOUNT)=')"
+eval "$(azd env get-values | grep -E '^AZURE_(SEARCH_SERVICE|SEARCH_INDEX|STORAGE_ACCOUNT|IMAGE_CONTAINER)=')"
 SEARCH_URL="https://$AZURE_SEARCH_SERVICE.search.windows.net"
+INDEXER="$AZURE_SEARCH_INDEX-indexer"
+CONTAINER="${AZURE_IMAGE_CONTAINER:-image-embedding-sample-data}"
 ```
 
 Indexer status (overall state, last run result, and recent run history with errors):
 
 ```bash
 az rest --resource https://search.azure.com \
-  --url "$SEARCH_URL/indexers/image-embedding-indexer/status?api-version=2024-07-01" \
+  --url "$SEARCH_URL/indexers/$INDEXER/status?api-version=2024-07-01" \
   --query "{status:status, last:lastResult.{status:status, processed:itemsProcessed, failed:itemsFailed, errors:errors[].errorMessage}, history:executionHistory[].{status:status, start:startTime, processed:itemsProcessed, failed:itemsFailed}}"
 ```
 
@@ -32,7 +32,7 @@ Number of images in the source container, to compare against the document count:
 
 ```bash
 az storage blob list --account-name "$AZURE_STORAGE_ACCOUNT" \
-  -c image-embedding-sample-data --auth-mode login --num-results "*" --query "length(@)"
+  -c "$CONTAINER" --auth-mode login --num-results "*" --query "length(@)"
 ```
 
 Tips:
@@ -42,11 +42,11 @@ Tips:
 
   ```bash
   az rest --method post --resource https://search.azure.com \
-    --url "$SEARCH_URL/indexers/image-embedding-indexer/run?api-version=2024-07-01"
+    --url "$SEARCH_URL/indexers/$INDEXER/run?api-version=2024-07-01"
   ```
 
 - The error `Could not execute skill because the Web Api request failed` usually means the chat model used by the image verbalization skill returned a 429 rate-limit error. Its details include the failing blob, such as `Picture699.jpg`. If it keeps happening, raise the chat deployment's capacity.
-- To reprocess every image, call `/indexers/image-embedding-indexer/reset` and then `/run`. A reset incurs the model costs for all images again.
+- To reprocess every image, call `/indexers/$INDEXER/reset` and then `/run`. A reset incurs the model costs for all images again.
 
 ## Testing the MAI-Image-2.7 deployment directly
 

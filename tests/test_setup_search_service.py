@@ -33,14 +33,9 @@ def test_default_dataset_settings(monkeypatch):
     assert (image_dataset.image_source_directory() / "Picture1.jpg").is_file()
 
 
-def test_search_resource_names_keep_default_names_and_avoid_collisions():
-    assert image_dataset.search_resource_names("image-embedding-index") == (
-        "image-embedding-datasource",
-        "image-vision-vectorize-skillset",
-        "image-embedding-indexer",
-    )
+def test_search_resource_names_are_prefixed_with_index():
     assert image_dataset.search_resource_names("closet-index") == (
-        "closet-index-images-datasource",
-        "closet-index-images-skillset",
-        "closet-index-images-indexer",
+        "closet-index-datasource",
+        "closet-index-skillset",
+        "closet-index-indexer",
     )
