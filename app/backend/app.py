@@ -107,7 +107,7 @@ async def image(filename: str):
     return Response(
         await stream.readall(),
         content_type=content_type,
-        headers={"Cache-Control": "private, max-age=3600"},
+        headers={"Cache-Control": "private, max-age=300"},
     )
 
 
