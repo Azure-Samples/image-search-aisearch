@@ -25,15 +25,17 @@ The web application provides a simple search box and a gallery of matching resul
 
 ![Screenshot of the image search web application](screenshot_webapp.png)
 
-The MCP server is built with Python/FastMCP, and includes two tools that can be used by any MCP client, such as VS Code GitHub Copilot.
+The MCP server is built with Python/FastMCP 4, and includes tools that can be used by any MCP client, such as VS Code GitHub Copilot.
 
 The `image_search` tool attaches a thumbnail for each match to the tool result, so the agent can inspect the images directly in chat:
 
 ![Screenshot of GitHub Copilot searching the MCP server](screenshot_copilot_search.png)
 
-The `display_image_files` tool renders selected images in an interactive carousel using MCP apps:
+The `display_image_files` tool renders selected images in an interactive carousel using MCP apps. It requires a client that supports MCP apps; other clients get only a list of filenames.
 
 ![GitHub Copilot displaying selected images in an MCP app carousel](screenshot_copilot_app.png)
+
+When [MAI-Image-2.7 is deployed](#provision-mai-image-generation-model-optional), the `generate_image` tool creates new images from a prompt, optionally using up to five `image_search` results as reference images.
 
 This project uses the sample nature data set from [Vision Studio](https://learn.microsoft.com/azure/ai-services/computer-vision/overview-vision-studio).
 
@@ -57,11 +59,21 @@ However, you can try the [Azure pricing calculator](https://azure.com/e/8ffbe5b1
 * Azure AI Search: Standard tier, 1 replica. Pricing per hour. [Pricing](https://azure.microsoft.com/pricing/details/search/)
 * Azure Blob Storage: Standard tier with ZRS (Zone-redundant storage). Pricing per storage and read operations. [Pricing](https://azure.microsoft.com/pricing/details/storage/blobs/)
 * Azure Monitor: Pay-as-you-go tier. Costs based on data ingested. [Pricing](https://azure.microsoft.com/pricing/details/monitor/)
+* MAI-Image-2.7 (optional, off by default): Global Standard deployment. Pricing per generated image. [Pricing](https://azure.microsoft.com/pricing/details/ai-foundry-models/microsoft/)
 
 To reduce costs, you can switch to free SKUs for various services, but those SKUs may have limitations.
 
 ⚠️ To avoid unnecessary costs, remember to take down your app if it's no longer in use,
 either by deleting the resource group in the Portal or running `azd down`.
+
+### Security guidelines
+
+The deployed apps use [managed identity](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview) to access Azure AI Search, Blob Storage, and the MAI model. Images are stored in private blob containers, and both apps read them with their own identities.
+
+The web app and MCP server do **not** authenticate users, so anyone with their URLs can search and view the indexed images. You may want to consider additional security measures, such as:
+
+* Requiring sign-in with Azure Container Apps [built-in authentication](https://learn.microsoft.com/azure/container-apps/authentication) for the web app, and [MCP authorization](https://gofastmcp.com/servers/auth/authentication) for the MCP server.
+* Protecting the Azure Container Apps instances with a [firewall](https://learn.microsoft.com/azure/container-apps/waf-app-gateway) and/or [Virtual Network](https://learn.microsoft.com/azure/container-apps/networking?tabs=workload-profiles-env%2Cazure-cli).
 
 ### Project setup
 
@@ -92,6 +104,32 @@ Execute the following command, if you don't have any pre-existing Azure services
 1. Run `azd up` - This will provision Azure resources and deploy this sample to those resources, including building the search index based on the files found under `pictures/`.
     * **Important**: Beware that the resources created by this command will incur immediate costs, primarily from the AI Search resource. These resources may accrue costs even if you interrupt the command before it is fully executed. You can run `azd down` or delete the resources manually to avoid unnecessary spending.
 1. After the application has been successfully deployed you will see a URL printed to the console.  Click that URL to interact with the application in your browser.
+
+### Provision MAI image generation model (Optional)
+
+The infrastructure can also deploy the [MAI-Image-2.7](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/use-foundry-models-mai-image) image generation model, which enables the MCP server's `generate_image` tool. To deploy it, run:
+
+```shell
+azd env set DEPLOY_MAI_IMAGE true
+azd up
+```
+
+This creates a separate Foundry account with the model deployment and gives your user and (when deployed) the MCP server identity the `Cognitive Services User` role on it. The account disables key authentication, so calls use a Microsoft Entra ID token.
+
+The model is provisioned in `westcentralus` by default. To use another supported region, run `azd env set AZURE_MAI_LOCATION <region>` before provisioning.
+
+### Provision Azure resources without deploying apps
+
+To run both endpoints locally without creating Container Apps, configure your azd environment and provision only the backing services:
+
+```shell
+azd env set DEPLOY_APPS false
+azd up
+```
+
+The `deployApps` Bicep parameter defaults to `true`. Setting `DEPLOY_APPS=false` skips both hosted apps, their identities and role assignments, the Container Apps environment, Container Registry, and application monitoring. Search, Storage, Vision, Azure OpenAI, local-user permissions, and the post-provision search setup still run.
+
+To enable hosted apps later, run `azd env set DEPLOY_APPS true` followed by `azd up`.
 
 ## How the indexer works
 
@@ -125,7 +163,7 @@ After running `azd up`, you can test both deployed Container Apps.
 
 ## Testing local endpoints
 
-You can only run the endpoints locally **after** successfully running `azd up`. If you haven't yet, follow the steps in [Azure deployment](#azure-deployment) above.
+The local endpoints use your signed-in Azure identity to access the Azure services. First provision those services using either `azd up` as described above, or [without deploying apps](#provision-azure-resources-without-deploying-apps).
 
 ### Local web app
 
@@ -151,6 +189,25 @@ To add new images to the search index after the initial deployment:
    ```
 
   The script skips blobs that already exist, so only new files will be uploaded. The indexer will then vectorize and index the new images.
+
+### Use your own images
+
+You can keep the sample index and use a second index on the **same** Search service. In an azd environment with the existing deployment's Search, Storage, Vision, and OpenAI settings, set:
+
+```shell
+azd env set AZURE_SEARCH_INDEX closet-index
+azd env set AZURE_IMAGE_CONTAINER closet-images
+azd env set IMAGE_SOURCE_DIRECTORY "/path/to/photos"
+python app/backend/setup_search_service.py
+```
+
+`AZURE_IMAGE_CONTAINER` defaults to `image-embedding-sample-data` and `IMAGE_SOURCE_DIRECTORY` defaults to the repo's `pictures/` folder. Choose **unused** index and container names for a new dataset. Setup uploads only top-level JPEG, PNG, GIF, or WebP files from `IMAGE_SOURCE_DIRECTORY` to that container. Images in subfolders are skipped, since the apps only serve top-level blobs. It names the data source, skillset, and indexer after the index (for example `closet-index-indexer`), so each dataset gets its own. Indexing uses the existing AI services and incurs usage charges.
+
+Restart the local endpoints to use the new dataset. Both read the images from the blob container.
+
+To point the deployed apps at the dataset, set these values in the azd environment used for the deployment and run `azd up`. Review the [security guidelines](#security-guidelines) first, since the deployed apps don't authenticate users.
+
+To switch back, select the original azd environment, or restore its previous `AZURE_SEARCH_INDEX` and unset `AZURE_IMAGE_CONTAINER` and `IMAGE_SOURCE_DIRECTORY`. Then restart the local endpoints, and run `azd up` if you deployed the dataset. Do **not** run `azd down` to remove a dataset: it shares the backing resources with the original demo.
 
 ## Clean up
 

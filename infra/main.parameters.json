@@ -23,6 +23,9 @@
     "searchIndexName": {
       "value": "${AZURE_SEARCH_INDEX=image-embedding-index}"
     },
+    "imageContainerName": {
+      "value": "${AZURE_IMAGE_CONTAINER=image-embedding-sample-data}"
+    },
     "searchServiceResourceGroupName": {
       "value": "${AZURE_SEARCH_SERVICE_RESOURCE_GROUP}"
     },
@@ -65,6 +68,9 @@
     "computerVisionSkuName": {
       "value": "${AZURE_COMPUTER_VISION_SKU_NAME=S0}"
     },
+    "deployApps": {
+      "value": "${DEPLOY_APPS=true}"
+    },
     "acaExists": {
       "value": "${SERVICE_ACA_RESOURCE_EXISTS=false}"
     },
@@ -94,6 +100,24 @@
     },
     "chatCompletionDeploymentCapacity": {
       "value": "${AZURE_OPENAI_CHAT_DEPLOYMENT_CAPACITY=100}"
+    },
+    "chatCompletionDeploymentSkuName": {
+      "value": "${AZURE_OPENAI_CHAT_DEPLOYMENT_SKU=GlobalStandard}"
+    },
+    "deployMaiImage": {
+      "value": "${DEPLOY_MAI_IMAGE=false}"
+    },
+    "maiServiceName": {
+      "value": "${AZURE_MAI_SERVICE}"
+    },
+    "maiLocation": {
+      "value": "${AZURE_MAI_LOCATION=westcentralus}"
+    },
+    "maiResourceGroupName": {
+      "value": "${AZURE_MAI_RESOURCE_GROUP}"
+    },
+    "maiImageDeploymentCapacity": {
+      "value": "${AZURE_MAI_IMAGE_DEPLOYMENT_CAPACITY=1}"
     },
     "runningOnGh": {
       "value": "${GITHUB_ACTIONS}"

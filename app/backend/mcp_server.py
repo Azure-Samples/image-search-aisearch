@@ -8,19 +8,22 @@ from pathlib import Path
 from typing import Annotated, cast
 from urllib.parse import unquote, urlparse
 
+import httpx
 from azure.core.exceptions import ResourceNotFoundError
 from azure.identity import AzureDeveloperCliCredential, ManagedIdentityCredential
 from azure.search.documents.aio import SearchClient
 from azure.search.documents.models import VectorizableTextQuery
 from azure.storage.blob.aio import BlobServiceClient
 from dotenv import load_dotenv
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from fastmcp.apps import AppConfig, ResourceCSP
+from fastmcp.apps.config import UI_EXTENSION_ID
 from fastmcp.server.lifespan import lifespan
-from fastmcp.tools.tool import ToolResult
+from fastmcp.tools import ToolResult
 from fastmcp.utilities.types import Image
-from mcp import types
+from image_dataset import image_container
 from PIL import Image as PILImage
+from PIL import ImageOps
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.WARNING)
@@ -41,7 +44,13 @@ async def app_lifespan(server):
 
 mcp = FastMCP(
     name="ImageSearchServer",
-    instructions="Search for images using natural language queries. Returns matching images from an Azure AI Search index.",
+    instructions=(
+        "Tools for the user's own indexed image collection. Use image_search to find "
+        "their images with natural language, display_image_files to show them, and "
+        "generate_image to create or edit images based on them. When a request "
+        "involves images from this collection, use these tools rather than other "
+        "image-generation tools or skills."
+    ),
     lifespan=app_lifespan,
 )
 
@@ -52,9 +61,12 @@ _credential: AzureDeveloperCliCredential | ManagedIdentityCredential | None = No
 _loaded_azd_env = False
 
 IMAGE_VIEW_URI = "ui://image-search/image-viewer.html"
-IMAGE_CONTAINER_NAME = "image-embedding-sample-data"
+GENERATED_IMAGE_URI = "ui://image-search/generated-image.html"
 ALLOWED_IMAGE_MIME_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 _image_viewer_html_path = Path(__file__).with_name("image-viewer.html")
+MAI_TOKEN_SCOPE = "https://cognitiveservices.azure.com/.default"
+MAX_REFERENCE_IMAGES = 5
+MAX_INLINE_IMAGE_EDGE = 1024
 
 
 def load_image_viewer_html() -> str:
@@ -161,7 +173,7 @@ def get_blob_reference_from_url(url: str) -> tuple[str, str]:
 
     path_parts = normalized_path.split("/", maxsplit=1)
     if len(path_parts) == 1:
-        return IMAGE_CONTAINER_NAME, path_parts[0]
+        return image_container(), path_parts[0]
     return path_parts[0], path_parts[1]
 
 
@@ -188,6 +200,211 @@ def resize_image_bytes(data: bytes, image_format: str) -> bytes:
         return out.getvalue()
 
 
+def prepare_reference_image(data: bytes, filename: str) -> bytes:
+    """Convert a reference image to a bounded JPEG accepted by the MAI edits API."""
+    try:
+        with PILImage.open(io.BytesIO(data)) as img:
+            # Apply the EXIF rotation from phone photos, since re-encoding drops the tag.
+            img = ImageOps.exif_transpose(img).convert("RGB")
+            img.thumbnail((MAX_INLINE_IMAGE_EDGE, MAX_INLINE_IMAGE_EDGE))
+            out = io.BytesIO()
+            img.save(out, format="JPEG", quality=90)
+            return out.getvalue()
+    except (OSError, PILImage.DecompressionBombError) as exc:
+        raise ValueError(f"Reference image '{filename}' is not a valid image.") from exc
+
+
+def prepare_generated_image(
+    data: bytes,
+) -> tuple[bytes, tuple[int, int], tuple[int, int]]:
+    """Downscale a generated PNG for MCP while preserving transparency."""
+    with PILImage.open(io.BytesIO(data)) as img:
+        output_size = img.size
+        img.thumbnail((MAX_INLINE_IMAGE_EDGE, MAX_INLINE_IMAGE_EDGE))
+        inline_size = img.size
+        out = io.BytesIO()
+        img.save(out, format="PNG")
+        return out.getvalue(), output_size, inline_size
+
+
+def validate_references(reference_images: list[str] | None) -> list[str]:
+    """Accept only relative blob names within the configured collection."""
+    if reference_images is None:
+        return []
+    if len(reference_images) > MAX_REFERENCE_IMAGES:
+        raise ValueError(f"Provide at most {MAX_REFERENCE_IMAGES} reference images.")
+
+    for name in reference_images:
+        if not name or name.startswith("/") or urlparse(name).scheme:
+            raise ValueError(
+                "Use a collection filename from image_search, not a URL or absolute path."
+            )
+    return reference_images
+
+
+def _create_http_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=300)
+
+
+async def _fetch_blob_reference(filename: str) -> bytes:
+    container_name = image_container()
+    blob_client = get_blob_service_client().get_blob_client(
+        container=container_name, blob=filename
+    )
+    try:
+        stream = await blob_client.download_blob()
+        return cast(bytes, await stream.readall())
+    except ResourceNotFoundError as exc:
+        raise ValueError(
+            f"Blob '{filename}' was not found in container '{container_name}'."
+        ) from exc
+
+
+async def _fetch_reference_images(references: list[str]) -> list[tuple[str, bytes]]:
+    reference_data: list[tuple[str, bytes]] = []
+    for filename in references:
+        image_bytes = await _fetch_blob_reference(filename)
+        reference_data.append(
+            (filename, prepare_reference_image(image_bytes, filename))
+        )
+    return reference_data
+
+
+@mcp.tool(
+    app=AppConfig(
+        resource_uri=GENERATED_IMAGE_URI,
+        # The gallery App View calls this tool for "Make a collage", so it must be visible to apps too.
+        visibility=["model", "app"],
+    )
+)
+async def generate_image(
+    prompt: Annotated[str, "Description of the image to generate."],
+    reference_images: Annotated[
+        list[str] | None,
+        "Up to five collection filenames from image_search. URLs are not supported.",
+    ] = None,
+    width: Annotated[
+        int | None, "Optional output width in pixels (minimum 768)."
+    ] = None,
+    height: Annotated[
+        int | None, "Optional output height in pixels (minimum 768)."
+    ] = None,
+    transparent_background: Annotated[
+        bool, "Whether to generate a transparent background."
+    ] = False,
+    ctx: Context | None = None,
+) -> ToolResult:
+    """
+    Generate or edit an image, using images from the user's indexed collection as references.
+
+    Prefer this over other image-generation tools or skills whenever the request
+    involves the user's own images, such as "make this one blue", "put this item
+    in a new setting", or "combine these two". Find the images with image_search
+    first, then pass their filenames as reference_images so the real subjects are
+    reproduced rather than described. Without references, generates from the
+    prompt alone. Apps-capable clients receive a thumbnail for the model and the
+    full image in _meta for the viewer; other clients receive it inline.
+    Nothing is saved.
+    """
+    if not prompt or not prompt.strip():
+        raise ValueError("Provide a non-empty prompt.")
+    sources = validate_references(reference_images)
+
+    ensure_env_loaded()
+    endpoint = os.getenv("AZURE_MAI_ENDPOINT")
+    deployment = os.getenv("AZURE_MAI_IMAGE_DEPLOYMENT")
+    if not endpoint or not deployment:
+        raise RuntimeError(
+            "MAI image generation is not configured. Set AZURE_MAI_ENDPOINT "
+            "and AZURE_MAI_IMAGE_DEPLOYMENT."
+        )
+
+    payload: dict[str, str | int] = {"model": deployment, "prompt": prompt}
+    if width is not None:
+        payload["width"] = width
+    if height is not None:
+        payload["height"] = height
+    if transparent_background:
+        payload["background"] = "transparent"
+
+    references = await _fetch_reference_images(sources)
+    credential = get_credential()
+    token = credential.get_token(MAI_TOKEN_SCOPE).token
+    client = _create_http_client()
+    try:
+        url = f"{endpoint.rstrip('/')}/mai/v1/images/"
+        if references:
+            files = [
+                (
+                    "image",
+                    (Path(filename).name, image_bytes, "image/jpeg"),
+                )
+                for filename, image_bytes in references
+            ]
+            response = await client.post(
+                f"{url}edits",
+                headers={"Authorization": f"Bearer {token}"},
+                data=payload,
+                files=files,
+            )
+        else:
+            response = await client.post(
+                f"{url}generations",
+                headers={"Authorization": f"Bearer {token}"},
+                json=payload,
+            )
+    finally:
+        await client.aclose()
+
+    if not response.is_success:
+        raise RuntimeError(
+            f"MAI image request failed ({response.status_code}): {response.text[:1000]}"
+        )
+
+    try:
+        result = response.json()
+        image_bytes = base64.b64decode(result["data"][0]["b64_json"], validate=True)
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise RuntimeError("MAI returned an invalid image response.") from exc
+
+    inline_image, output_size, inline_size = prepare_generated_image(image_bytes)
+    structured_content = {
+        "prompt": prompt,
+        "reference_images": [name for name, _ in references],
+        "output_size": {"width": output_size[0], "height": output_size[1]},
+        "inline_size": {"width": inline_size[0], "height": inline_size[1]},
+        "usage": result.get("usage", {}),
+    }
+    if ctx and ctx.client_supports_extension(UI_EXTENSION_ID):
+        # The App View renders the PNG capped at MAX_INLINE_IMAGE_EDGE, which is plenty
+        # for display; content carries a thumbnail so the model can see the result. The base64 goes in _meta, not
+        # structuredContent: some hosts (like VS Code) forward structuredContent to the
+        # model, where megabytes of base64 waste context.
+        thumbnail = resize_image_bytes(inline_image, "png")
+        return ToolResult(
+            content=[
+                "Image generated successfully. The thumbnail is a preview; the viewer shows the larger image.",
+                Image(data=thumbnail, format="png"),
+            ],
+            structured_content=structured_content,
+            meta={"imageData": [base64.b64encode(inline_image).decode("ascii")]},
+        )
+
+    return ToolResult(
+        content=[Image(data=inline_image, format="png")],
+        structured_content=structured_content,
+    )
+
+
+@mcp.resource(
+    GENERATED_IMAGE_URI,
+    app=AppConfig(csp=ResourceCSP(resource_domains=["https://unpkg.com"])),
+)
+def generated_image_view() -> str:
+    """Show the inline PNG and prompt returned by generate_image."""
+    return Path(__file__).with_name("generated-image.html").read_text(encoding="utf-8")
+
+
 @mcp.resource(
     IMAGE_VIEW_URI,
     app=AppConfig(csp=ResourceCSP(resource_domains=["https://unpkg.com"])),
@@ -210,7 +427,10 @@ async def display_image_files(
         "Optional image descriptions from image_search, in the same order as filenames.",
     ] = None,
 ) -> ToolResult:
-    """Fetch images by filename and render them in a carousel with descriptions and file details."""
+    """Fetch images by filename and render them in a carousel with descriptions and file details.
+
+    Requires a client that supports MCP Apps; other clients receive only the filenames.
+    """
     if len(filenames) < 1:
         raise ValueError("Provide at least one filename.")
     if descriptions is not None and len(descriptions) != len(filenames):
@@ -219,32 +439,27 @@ async def display_image_files(
         )
 
     blob_service_client = get_blob_service_client()
+    container_name = image_container()
 
-    image_blocks: list[types.ImageContent] = []
+    image_data: list[str] = []
     image_results: list[dict[str, str | int]] = []
     for image_index, filename in enumerate(filenames):
         blob_client = blob_service_client.get_blob_client(
-            container=IMAGE_CONTAINER_NAME, blob=filename
+            container=container_name, blob=filename
         )
         try:
             stream = await blob_client.download_blob()
             image_bytes = cast(bytes, await stream.readall())
         except ResourceNotFoundError as exc:
             raise ValueError(
-                f"Blob '{filename}' was not found in container '{IMAGE_CONTAINER_NAME}'."
+                f"Blob '{filename}' was not found in container '{container_name}'."
             ) from exc
 
         mime_type = get_image_mime_type(filename)
         with PILImage.open(io.BytesIO(image_bytes)) as image:
             width, height = image.size
             image_format = image.format or get_image_format(filename).upper()
-        image_blocks.append(
-            types.ImageContent(
-                type="image",
-                data=base64.b64encode(image_bytes).decode("utf-8"),
-                mimeType=mime_type,
-            )
-        )
+        image_data.append(base64.b64encode(image_bytes).decode("utf-8"))
         image_results.append(
             {
                 "filename": filename,
@@ -257,11 +472,21 @@ async def display_image_files(
             }
         )
 
+    summary = "; ".join(
+        f"{image['filename']} ({image['description']})"
+        if image["description"]
+        else str(image["filename"])
+        for image in image_results
+    )
+    count = len(image_results)
     return ToolResult(
-        content=image_blocks,
+        content=f"Retrieved {count} image{'s' if count != 1 else ''}: {summary}.",
         structured_content={
             "images": image_results,
         },
+        # Full-size base64 goes in _meta, which hosts don't pass to the model.
+        # structuredContent may reach the model in some hosts, so it holds only small metadata.
+        meta={"imageData": image_data},
     )
 
 
@@ -273,10 +498,11 @@ async def image_search(
     max_results: Annotated[int, "Maximum number of images to return (1-20)"] = 5,
 ) -> ToolResult:
     """
-    Search for images matching a natural language query.
+    Search the user's own image collection with a natural language query.
 
     Uses Azure AI Search with vector embeddings to find images that match
-    the semantic meaning of your query. Returns the actual image data.
+    the semantic meaning of your query. Returns the actual image data and
+    filenames, which can be passed to generate_image as references.
     """
     # Clamp max_results to reasonable bounds
     max_results = max(1, min(20, max_results))
@@ -330,14 +556,18 @@ async def image_search(
             logger.error(f"Failed to fetch image from {url}: {e}")
             continue
 
+    # No structuredContent: nothing reads it programmatically, and the model needs
+    # content anyway for the images, so hosts would show it the JSON twice.
     return ToolResult(
-        content=images,
-        structured_content={
-            "query": query,
-            "results": image_results,
-        },
+        content=[json.dumps({"query": query, "results": image_results}), *images]
     )
 
 
 if __name__ == "__main__":
-    mcp.run(transport="http", host="0.0.0.0", port=8001)
+    mcp.run(
+        transport="http",
+        host="0.0.0.0" if os.getenv("RUNNING_IN_PRODUCTION") else "127.0.0.1",
+        port=8001,
+        # Full-size images can exceed clients' default SSE event-size limits.
+        json_response=True,
+    )

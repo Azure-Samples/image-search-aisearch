@@ -62,6 +62,7 @@ def mock_env(monkeypatch):
     with mock.patch.dict(os.environ, clear=True):
         monkeypatch.setenv("AZURE_SEARCH_SERVICE", "test-search-service")
         monkeypatch.setenv("AZURE_SEARCH_INDEX", "test-search-index")
+        monkeypatch.setenv("AZURE_STORAGE_ACCOUNT", "teststorage")
         monkeypatch.setenv("AZURE_TENANT_ID", "test-tenant-id")
         monkeypatch.setenv("AZURE_CLIENT_ID", "test-client-id")
         # Set RUNNING_IN_PRODUCTION to skip azd env loading

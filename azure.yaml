@@ -8,12 +8,14 @@ services:
     project: ./app/backend
     language: py
     host: containerapp
+    condition: ${DEPLOY_APPS=true}
     docker:
       remoteBuild: true
   mcp:
     project: ./app/backend
     language: py
     host: containerapp
+    condition: ${DEPLOY_APPS=true}
     docker:
       path: ./Dockerfile.mcp
       remoteBuild: true
