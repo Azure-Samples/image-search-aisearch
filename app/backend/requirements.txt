@@ -7,7 +7,7 @@ Quart==0.20.0
 typing_extensions>=4.12.2
 gunicorn==23.0.0
 uvicorn==0.40.0
-python-dotenv==1.2.1
+python-dotenv==1.2.2
 fastmcp==4.2.5
 httpx==0.28.1
 Pillow==12.1.0
