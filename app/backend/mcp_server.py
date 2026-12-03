@@ -23,6 +23,7 @@ from fastmcp.tools import ToolResult
 from fastmcp.utilities.types import Image
 from image_dataset import image_container
 from PIL import Image as PILImage
+from PIL import ImageOps
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.WARNING)
@@ -203,7 +204,8 @@ def prepare_reference_image(data: bytes, filename: str) -> bytes:
     """Convert a reference image to a bounded JPEG accepted by the MAI edits API."""
     try:
         with PILImage.open(io.BytesIO(data)) as img:
-            img = img.convert("RGB")
+            # Apply the EXIF rotation from phone photos, since re-encoding drops the tag.
+            img = ImageOps.exif_transpose(img).convert("RGB")
             img.thumbnail((MAX_INLINE_IMAGE_EDGE, MAX_INLINE_IMAGE_EDGE))
             out = io.BytesIO()
             img.save(out, format="JPEG", quality=90)

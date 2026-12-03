@@ -311,3 +311,17 @@ async def test_generate_image_requires_mai_configuration(monkeypatch):
     monkeypatch.delenv("AZURE_MAI_IMAGE_DEPLOYMENT", raising=False)
     with pytest.raises(RuntimeError, match="AZURE_MAI_ENDPOINT"):
         await mcp_server.generate_image("A jacket")
+
+
+def test_prepare_reference_image_applies_exif_rotation():
+    img = Image.new("RGB", (40, 20))
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation: rotate 90 degrees clockwise
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif)
+
+    result = Image.open(
+        io.BytesIO(mcp_server.prepare_reference_image(buf.getvalue(), "phone.jpg"))
+    )
+
+    assert result.size == (20, 40)
