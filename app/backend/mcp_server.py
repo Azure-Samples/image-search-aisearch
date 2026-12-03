@@ -376,14 +376,14 @@ async def generate_image(
         "usage": result.get("usage", {}),
     }
     if ctx and ctx.client_supports_extension(UI_EXTENSION_ID):
-        # The App View renders the full-size PNG; content carries a thumbnail so the
-        # model can see the result, like image_search. The base64 goes in _meta, not
+        # The App View renders the PNG capped at MAX_INLINE_IMAGE_EDGE, which is plenty
+        # for display; content carries a thumbnail so the model can see the result. The base64 goes in _meta, not
         # structuredContent: some hosts (like VS Code) forward structuredContent to the
         # model, where megabytes of base64 waste context.
         thumbnail = resize_image_bytes(inline_image, "png")
         return ToolResult(
             content=[
-                "Image generated successfully. The thumbnail is a preview; the viewer shows the full-size image.",
+                "Image generated successfully. The thumbnail is a preview; the viewer shows the larger image.",
                 Image(data=thumbnail, format="png"),
             ],
             structured_content=structured_content,
