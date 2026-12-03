@@ -2,7 +2,6 @@ import os
 from pathlib import Path
 
 DEFAULT_CONTAINER = "image-embedding-sample-data"
-DEFAULT_SOURCE_DIRECTORY = Path(__file__).resolve().parents[2] / "pictures"
 
 
 def image_container() -> str:
@@ -10,8 +9,10 @@ def image_container() -> str:
 
 
 def image_source_directory() -> Path:
-    value = os.getenv("IMAGE_SOURCE_DIRECTORY")
-    return Path(value) if value else DEFAULT_SOURCE_DIRECTORY
+    if value := os.getenv("IMAGE_SOURCE_DIRECTORY"):
+        return Path(value)
+    # Computed here, not at import: in the app containers this file is at /code, with no repo root.
+    return Path(__file__).resolve().parents[2] / "pictures"
 
 
 def search_resource_names(index_name: str) -> tuple[str, str, str]:
