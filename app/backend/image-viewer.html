@@ -220,6 +220,8 @@
             count.textContent = `${selectedCount} image${selectedCount === 1 ? "" : "s"} selected`;
             useButton.disabled = selectedCount === 0;
             askButton.disabled = selectedCount === 0;
+            // Changing the selection mid-generation re-enables the button, so a second
+            // collage can be started in parallel. Kept simple for this sample.
             collageButton.disabled = selectedCount < 2 || selectedCount > 5;
             if (selectedCount > 5) {
                 collageButton.title = "Select no more than five images to make a collage.";
