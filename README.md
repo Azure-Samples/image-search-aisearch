@@ -201,7 +201,7 @@ azd env set IMAGE_SOURCE_DIRECTORY "/path/to/photos"
 python app/backend/setup_search_service.py
 ```
 
-`AZURE_IMAGE_CONTAINER` defaults to `image-embedding-sample-data` and `IMAGE_SOURCE_DIRECTORY` defaults to the repo's `pictures/` folder. Choose **unused** index and container names for a new dataset. Setup uploads only top-level JPEG, PNG, GIF, or WebP files from `IMAGE_SOURCE_DIRECTORY` to that container. It names the data source, skillset, and indexer after the index (for example `closet-index-indexer`), so each dataset gets its own. Indexing uses the existing AI services and incurs usage charges.
+`AZURE_IMAGE_CONTAINER` defaults to `image-embedding-sample-data` and `IMAGE_SOURCE_DIRECTORY` defaults to the repo's `pictures/` folder. Choose **unused** index and container names for a new dataset. Setup uploads only top-level JPEG, PNG, GIF, or WebP files from `IMAGE_SOURCE_DIRECTORY` to that container. Images in subfolders are skipped, since the apps only serve top-level blobs. It names the data source, skillset, and indexer after the index (for example `closet-index-indexer`), so each dataset gets its own. Indexing uses the existing AI services and incurs usage charges.
 
 Restart the local endpoints to use the new dataset. Both read the images from the blob container.
 
