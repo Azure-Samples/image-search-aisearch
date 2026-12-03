@@ -427,7 +427,10 @@ async def display_image_files(
         "Optional image descriptions from image_search, in the same order as filenames.",
     ] = None,
 ) -> ToolResult:
-    """Fetch images by filename and render them in a carousel with descriptions and file details."""
+    """Fetch images by filename and render them in a carousel with descriptions and file details.
+
+    Requires a client that supports MCP Apps; other clients receive only the filenames.
+    """
     if len(filenames) < 1:
         raise ValueError("Provide at least one filename.")
     if descriptions is not None and len(descriptions) != len(filenames):
