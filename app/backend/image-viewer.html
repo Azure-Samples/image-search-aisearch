@@ -174,7 +174,10 @@
             applyHostStyleVariables,
         } from "https://unpkg.com/@modelcontextprotocol/ext-apps@2.0.4/app-with-deps";
 
-        const app = new App({ name: "Image Gallery", version: "1.0.0" });
+        const app = new App(
+            { name: "Image Gallery", version: "1.0.0" },
+            { availableDisplayModes: ["inline", "fullscreen"] },
+        );
         const main = document.querySelector("main");
         const galleryStatus = document.getElementById("gallery-status");
         const gallery = document.getElementById("gallery");

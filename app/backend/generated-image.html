@@ -60,7 +60,10 @@
             applyHostStyleVariables,
         } from "https://unpkg.com/@modelcontextprotocol/ext-apps@2.0.4/app-with-deps";
 
-        const app = new App({ name: "Generated Image", version: "1.0.0" });
+        const app = new App(
+            { name: "Generated Image", version: "1.0.0" },
+            { availableDisplayModes: ["inline", "fullscreen"] },
+        );
         const main = document.querySelector("main");
         const status = document.querySelector("#status");
         const image = document.querySelector("img");
