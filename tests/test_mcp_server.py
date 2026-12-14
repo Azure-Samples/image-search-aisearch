@@ -135,7 +135,7 @@ async def test_generate_image_advertises_readable_mcp_app(mode):
         assert "ctx" not in tool.input_schema["properties"]
         (resource,) = await client.read_resource(tool.meta["ui"]["resourceUri"])
         assert resource.mime_type == "text/html;profile=mcp-app"
-        assert "app.ontoolresult" in resource.text
+        assert 'app.addEventListener("toolresult"' in resource.text
 
 
 @pytest.mark.asyncio
