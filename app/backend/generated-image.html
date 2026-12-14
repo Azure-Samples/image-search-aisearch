@@ -92,15 +92,15 @@
             image.hidden = true;
         }
 
-        app.ontoolinput = ({ arguments: args }) => {
+        app.addEventListener("toolinput", ({ arguments: args }) => {
             const names = Array.isArray(args?.reference_images)
                 ? args.reference_images.filter((name) => typeof name === "string" && !/^(?:[a-z][\w+.-]*:|\/)/i.test(name.trim()))
                 : [];
             showCaption(typeof args?.prompt === "string" ? args.prompt : "", names);
             showStatus("Generating image…");
-        };
+        });
 
-        app.ontoolresult = ({ content, structuredContent, _meta, isError }) => {
+        app.addEventListener("toolresult", ({ content, structuredContent, _meta, isError }) => {
             const imageData = _meta?.imageData?.[0];
             if (isError || !imageData) {
                 const message = content?.find((block) => block.type === "text")?.text;
@@ -112,13 +112,13 @@
             showCaption(structuredContent?.prompt, structuredContent?.reference_images);
             status.hidden = true;
             image.hidden = false;
-        };
+        });
 
-        app.ontoolcancelled = ({ reason }) => {
+        app.addEventListener("toolcancelled", ({ reason }) => {
             showStatus(reason ? `Image generation was cancelled: ${reason}` : "Image generation was cancelled.");
-        };
+        });
 
-        app.onhostcontextchanged = applyHostContext;
+        app.addEventListener("hostcontextchanged", applyHostContext);
         app.onerror = console.error;
 
         try {
